@@ -96,6 +96,16 @@ function langInfo(name) {
   return LANGUAGES.find((lang) => lang.name === name) || LANGUAGES[0];
 }
 
+// Whether a language code Chrome detected ("en", "zh-CN", "zh-Hant", ...) is
+// the target language. Simplified and Traditional Chinese count as different.
+function isTargetLanguage(code, targetName) {
+  if (!code) return false;
+  const target = langInfo(targetName).locale;
+  const base = (c) => c.toLowerCase().split('-')[0];
+  const traditional = (c) => /hant|tw|hk|mo/i.test(c);
+  return base(code) === base(target) && (base(code) !== 'zh' || traditional(code) === traditional(target));
+}
+
 function voiceFor(settings) {
   return settings.voiceByLang?.[settings.targetLang] || langInfo(settings.targetLang).voice;
 }
@@ -114,9 +124,10 @@ function azureBase(settings) {
   return `https://${settings.azureRegion.trim().toLowerCase()}.tts.speech.microsoft.com`;
 }
 
-// The page script runs on learning.oreilly.com by itself. Elsewhere it is
-// injected when first needed (the popup or the shortcut gives access to the
-// tab), or registered for a site the user turned on.
+// The page script runs on these sites by itself. Elsewhere it is injected
+// when first needed (the popup or the shortcut gives access to the tab), or
+// registered for a site the user turned on.
+const BUILT_IN_HOSTS = ['learning.oreilly.com', 'weread.qq.com'];
 const READER_FILES = { js: ['shared.js', 'reader.js'], css: ['reader.css'] };
 
 async function commandTab(tabId, type) {

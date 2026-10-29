@@ -1,7 +1,8 @@
 // Translates the main article of a page (or an O'Reilly book chapter) block
 // by block, shows each translation under its original, and reads the
-// translations aloud with Azure Speech. Runs on learning.oreilly.com always,
-// and on other sites when started from the popup or turned on for the site.
+// translations aloud with Azure Speech. A page already in the target language
+// is read as it is. Runs on learning.oreilly.com and weread.qq.com always, and
+// on other sites when started from the popup or turned on for the site.
 
 // Article bodies of sites we know, most specific first.
 const SITE_ROOTS = ['#sbo-rt-content', 'div.chapter', '[data-type="chapter"]', '#book-content'];
@@ -28,7 +29,8 @@ const REVOICE_KEYS = ['speechRate', 'voiceByLang', 'azureRegion', 'azureKey', 'a
 
 let settings = null;
 let translateOn = false; // stays on across chapters until turned off
-let chapter = null; // { key, roots, size, ready, units: [{ el, text, node }] }
+// { key, roots, size, ready, loaded, lang, sameLang, units: [{ el, text, node }] }
+let chapter = null;
 let gen = 0; // bumped per chapter, so late replies for an old one are dropped
 let memory = new Map(); // original text -> translation, this chapter
 let pending = new Map(); // original text -> batch promise
@@ -36,17 +38,24 @@ let active = 0;
 let error = '';
 let saveTimer = null;
 
-let reading = null; // { i, paused }
+// { i, paused, port, clip }: port is the side panel playing it; clip times the
+// block's audio, see clipProgress.
+let reading = null;
 let readGen = 0;
 let audioCtx = null;
 let source = null;
 let highlighted = null;
+let sideClip = null; // { id, done }: the clip a side panel is playing
 const clips = new Map(); // translation -> Promise<ArrayBuffer> (MP3)
 
 const panel = createPanel();
 const siteRoot = () => SITE_ROOTS.map((s) => document.querySelector(s)).find(Boolean);
-const generic = !siteRoot() && location.hostname !== 'learning.oreilly.com';
+const weread = location.hostname === 'weread.qq.com';
+const generic = !weread && !siteRoot() && location.hostname !== 'learning.oreilly.com';
 let article = null; // found on this URL: { key, root }
+let pane = null; // WeRead chapter text: { html, hash, title, host, root }
+const sidePorts = new Set(); // open side panels showing this tab
+let sideSent = ''; // what the side panels last got of the chapter
 
 const ready = init();
 
@@ -62,7 +71,12 @@ async function init() {
 // Many sites (O'Reilly's reader among them) are single-page apps: the page
 // changes without a load, and the article body may be re-rendered any time.
 function tick() {
-  const key = location.href.replace(/#.*/, '');
+  if (weread) {
+    showChapterText(wereadChapter());
+    if (reading) markOnPage(); // retries a page turn that didn't happen
+  }
+  // WeRead may swap the chapter text before or after the address changes.
+  const key = location.href.replace(/#.*/, '') + (pane ? `#${pane.hash}` : '');
   const roots = findRoots(key);
   if (!roots.length) {
     if (chapter) leaveChapter();
@@ -97,6 +111,7 @@ function findRoots(key) {
 // Known sites are looked up every time (cheap); other pages are searched
 // once per URL, and again only if the article found is taken off the page.
 function autoRoot(key) {
+  if (weread) return pane?.root || null;
   if (!generic) return siteRoot();
   if (article?.key !== key || !article.root?.isConnected) article = { key, root: detectArticle() };
   return article.root;
@@ -161,15 +176,47 @@ function detectArticle() {
 async function enterChapter(roots, key) {
   leaveChapter();
   const g = gen;
-  chapter = { key, roots, size: 0, ready: false, units: [] };
+  let loaded;
+  chapter = { key, roots, size: 0, ready: false, loaded: new Promise((r) => (loaded = r)), lang: '', sameLang: false, units: [] };
   rescan(roots);
   update();
-  const saved = await loadCache(key);
+  const [saved] = await Promise.all([loadCache(key), checkLanguage()]);
+  loaded();
   if (g !== gen) return;
   for (const [text, tr] of Object.entries(saved)) if (!memory.has(text)) memory.set(text, tr);
+  fillUntranslated();
   chapter.ready = true;
   renderAll();
   pump();
+  update();
+}
+
+// A page already in the target language is read as it is, untranslated.
+// Until there is enough text to tell, the page is translated.
+async function checkLanguage() {
+  const c = chapter;
+  if (!c || c.lang || c.checking) return;
+  const sample = c.units.map((u) => u.text.replace(/`[^`]+`/g, '')).join('\n').slice(0, 4000);
+  if (sample.replace(/\s/g, '').length < 100) return;
+  c.checking = true;
+  const lang = await send('detect', { text: sample }).catch(() => '');
+  c.checking = false;
+  if (chapter !== c || !lang) return;
+  c.lang = lang;
+  c.sameLang = isTargetLanguage(lang, settings.targetLang);
+  if (!c.sameLang || !c.ready) return;
+  error = '';
+  fillUntranslated();
+  renderAll();
+  update();
+}
+
+// Blocks read as they are: those that are only code, and every block of a
+// page already in the target language.
+function fillUntranslated() {
+  for (const u of chapter.units) {
+    if (chapter.sameLang || (isCodeOnly(u.text) && !memory.has(u.text))) memory.set(u.text, u.text);
+  }
 }
 
 function leaveChapter() {
@@ -193,7 +240,8 @@ function rescan(roots) {
   // Blocks a new rule left out lose their translation.
   const kept = new Set(chapter.units.map((u) => u.el));
   for (const u of old) if (!kept.has(u.el)) u.node?.remove();
-  for (const u of chapter.units) if (isCodeOnly(u.text) && !memory.has(u.text)) memory.set(u.text, u.text);
+  fillUntranslated();
+  if (chapter.ready) checkLanguage(); // pages that load their text late
   if (current) {
     const i = chapter.units.findIndex((u) => u.text === current);
     if (i >= 0) reading.i = i;
@@ -258,7 +306,7 @@ function spoken(tr) {
 function setTranslate(on) {
   translateOn = on;
   error = '';
-  if (on && !settings.apiKey) error = 'Add your AI key in the extension settings first.';
+  if (on && !settings.apiKey && chapter?.ready && !chapter.sameLang) error = 'Add your AI key in the extension settings first.';
   if (!on) stopReading();
   renderAll();
   pump();
@@ -309,7 +357,7 @@ function startBatch(from) {
     after: units.slice(last + 1, last + 3).map((u) => u.text),
   })
     .then((out) => {
-      if (g !== gen) return;
+      if (g !== gen || chapter.sameLang) return;
       texts.forEach((text, k) => memory.set(text, out[k]));
       saveSoon();
       renderAll();
@@ -340,11 +388,16 @@ async function ensureTranslated(text) {
 }
 
 function bookTitle() {
+  if (pane?.title) return pane.title;
   return document.querySelector('meta[property="og:book:title"], meta[property="og:title"]')?.content || document.title;
 }
 
 function firstVisible() {
   const units = chapter?.units || [];
+  // WeRead: the first block on the book pages.
+  if (weread) {
+    return shownRange(pageChars().map((c) => c.ch).join(''))?.first ?? 0;
+  }
   const i = units.findIndex((u) => u.el.getBoundingClientRect().bottom > 100);
   return Math.max(0, i);
 }
@@ -357,7 +410,7 @@ function renderAll() {
 
 // The translation goes inside the block, before any nested list or table.
 function renderUnit(u) {
-  const tr = translateOn && !isCodeOnly(u.text) ? memory.get(u.text) : '';
+  const tr = translateOn && !chapter.sameLang && !isCodeOnly(u.text) ? memory.get(u.text) : '';
   if (!tr) {
     u.node?.remove();
     u.node = null;
@@ -402,6 +455,7 @@ document.addEventListener(
 function highlight(u) {
   if (highlighted !== u?.el) highlighted?.classList.remove('air-reading');
   highlighted = u?.el || null;
+  if (weread) markOnPage();
   if (!highlighted) return;
   highlighted.classList.add('air-reading');
   follow(highlighted);
@@ -410,7 +464,8 @@ function highlight(u) {
 // Scrolls so the whole block, translation included, shows between the
 // page's fixed header and footer bars.
 function follow(el) {
-  if (!settings.followVoice || !el.isConnected) return;
+  // WeRead's text is off screen; the side panel follows the voice itself.
+  if (weread || !settings.followVoice || !el.isConnected) return;
   const r = el.getBoundingClientRect();
   const { top, bottom } = visibleArea(r);
   if (r.top >= top && r.bottom <= bottom) return;
@@ -436,36 +491,45 @@ function visibleArea(r) {
 
 // ---------- reading aloud ----------
 
-function togglePlay() {
+// port: the side panel the click came from, which then plays the sound.
+function togglePlay(port = null) {
   if (!chapter) return;
-  if (!reading) return play(firstVisible());
-  if (reading.paused) {
-    reading.paused = false;
-    audioCtx?.resume();
-  } else {
-    reading.paused = true;
-    audioCtx?.suspend();
+  if (!reading) return play(firstVisible(), port);
+  reading.paused = !reading.paused;
+  const clip = reading.clip;
+  if (clip && reading.paused) clip.pausedAt = performance.now();
+  if (clip && !reading.paused && clip.pausedAt) {
+    clip.pausedFor += performance.now() - clip.pausedAt;
+    clip.pausedAt = 0;
   }
+  if (reading.port) postSide(reading.port, { type: reading.paused ? 'audioPause' : 'audioResume' });
+  else if (reading.paused) audioCtx?.suspend();
+  else audioCtx?.resume();
   update();
 }
 
-async function play(from) {
+async function play(from, port = null) {
   stopReading();
   // Created and resumed before any await, while the click still counts.
-  audioCtx ||= new AudioContext();
-  audioCtx.resume();
+  if (!port) {
+    audioCtx ||= new AudioContext();
+    audioCtx.resume();
+  }
   if (!translateOn) setTranslate(true);
   error = '';
-  if (!settings.apiKey || !settings.azureKey) {
-    error = 'Add your AI key and Azure Speech key in the extension settings first.';
+  if (!settings.azureKey) {
+    error = 'Add your Azure Speech key in the extension settings first.';
     return update();
   }
   pump();
   const g = ++readGen;
-  reading = { i: from, paused: false };
+  reading = { i: from, paused: false, port };
   update();
   try {
+    // The language check decides whether the blocks need translating.
+    await chapter.loaded;
     while (g === readGen && reading.i < chapter.units.length) {
+      reading.clip = null;
       highlight(chapter.units[reading.i]);
       update();
       for (let k = 1; k <= AHEAD; k++) prepare(reading.i + k).catch(() => {});
@@ -473,7 +537,11 @@ async function play(from) {
       if (g !== readGen) return;
       // Again now that the translation is in and the block is taller.
       follow(chapter.units[reading.i].el);
-      if (data) await playClip(data, g);
+      if (data) {
+        // Azure sends 48 kbit/s MP3: 6000 bytes a second.
+        reading.clip = { duration: data.byteLength / 6000, started: performance.now(), pausedFor: 0, pausedAt: 0 };
+        await playClip(data, g);
+      }
       if (g !== readGen) return;
       reading.i++;
     }
@@ -488,6 +556,9 @@ async function play(from) {
 
 function stopReading() {
   readGen++;
+  if (reading?.port) postSide(reading.port, { type: 'audioStop' });
+  sideClip?.done();
+  sideClip = null;
   reading = null;
   try {
     source?.stop();
@@ -517,8 +588,10 @@ async function prepare(i) {
 // Web Audio rather than an <audio> element, so the page's media policy
 // doesn't apply. Pausing suspends the whole context.
 async function playClip(data, g) {
+  if (reading.port) return playInSide(reading.port, data);
   const buffer = await audioCtx.decodeAudioData(data.slice(0));
   if (g !== readGen) return;
+  Object.assign(reading.clip, { duration: buffer.duration, started: performance.now() });
   await new Promise((resolve) => {
     const node = audioCtx.createBufferSource();
     node.buffer = buffer;
@@ -530,6 +603,27 @@ async function playClip(data, g) {
     source = node;
     node.start();
   });
+}
+
+// Resolves when the side panel says the clip ended, or reading stops.
+function playInSide(port, data) {
+  return new Promise((done) => {
+    sideClip = { id: (sideClip?.id || 0) + 1, done };
+    postSide(port, { type: 'audio', id: sideClip.id, audio: toBase64(data) });
+  });
+}
+
+function postSide(port, msg) {
+  try {
+    port.postMessage(msg);
+  } catch {}
+}
+
+function toBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
 }
 
 // ---------- cache ----------
@@ -607,6 +701,7 @@ function state() {
     total: units.length,
     translated: units.filter((u) => memory.has(u.text)).length,
     reading: reading ? { index: reading.i, paused: reading.paused } : null,
+    sameLang: chapter?.sameLang ? settings.targetLang : '',
     rule: ruleFor(settings.siteRules, location)?.pattern || '',
     error,
   };
@@ -805,6 +900,7 @@ function createPanel() {
       <button class="play" type="button" title="Read aloud (Alt+Shift+R)"></button>
       <button class="stop" type="button" title="Stop reading">■</button>
       <button class="pick" type="button" title="Choose which parts of the page to translate">Sections</button>
+      <button class="side" type="button" title="Show the text in Chrome's side panel">Side panel</button>
       <span class="status"></span>
     </div>
     <div class="bar picker" hidden>
@@ -816,9 +912,17 @@ function createPanel() {
     </div>`;
   const $ = (s) => shadow.querySelector(s);
   $('.tr').addEventListener('click', () => setTranslate(!translateOn));
-  $('.play').addEventListener('click', togglePlay);
+  $('.play').addEventListener('click', () => togglePlay());
   $('.stop').addEventListener('click', stopReading);
   $('.pick').addEventListener('click', startPicker);
+  // Opened by the service worker: only extension pages may open it, and only
+  // right after a click.
+  $('.side').addEventListener('click', () => {
+    send('openSidePanel').catch(() => {
+      error = 'Open the side panel from the AI Book Reader toolbar button.';
+      update();
+    });
+  });
   $('.done').addEventListener('click', stopPicker);
   $('.mode').addEventListener('change', () => (picking.mode = $('.mode').value));
   $('.scope').addEventListener('change', () => {
@@ -831,6 +935,7 @@ function createPanel() {
 
 function update() {
   if (!panel) return;
+  updateSide();
   if (!chapter && !picking) return panel.host.remove();
   if (!panel.host.isConnected) document.body.append(panel.host);
   const $ = (s) => panel.shadow.querySelector(s);
@@ -845,12 +950,226 @@ function update() {
   }
   const s = state();
   $('.tr').textContent = translateOn ? 'Hide translation' : 'Translate';
+  $('.tr').hidden = !!s.sameLang;
+  // WeRead's pages are a canvas: there is nothing on them to pick.
+  $('.pick').hidden = weread;
   $('.play').textContent = reading && !reading.paused ? '❚❚' : '▶';
   $('.stop').hidden = !reading;
-  let text = '';
-  if (error) text = error;
-  else if (reading) text = `Reading ${reading.i + 1} of ${s.total}${reading.paused ? ' (paused)' : ''}`;
-  else if (translateOn) text = s.translated < s.total ? `Translated ${s.translated} of ${s.total}` : 'All translated';
-  $('.status').textContent = text;
+  $('.status').textContent = statusText(s);
   $('.status').classList.toggle('error', !!error);
+}
+
+function statusText(s) {
+  if (error) return error;
+  if (reading) return `Reading ${reading.i + 1} of ${s.total}${reading.paused ? ' (paused)' : ''}`;
+  if (s.sameLang) return `Already in ${s.sameLang}`;
+  if (translateOn) return s.translated < s.total ? `Translated ${s.translated} of ${s.total}` : 'All translated';
+  return '';
+}
+
+// ---------- side panel ----------
+
+// sidepanel.js connects to the active tab's page script and shows the
+// chapter there: each block's text and translation, the block being read,
+// and the controls. Reading itself stays here.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'side') return;
+  sidePorts.add(port);
+  port.onDisconnect.addListener(() => {
+    sidePorts.delete(port);
+    if (reading?.port === port) stopReading();
+  });
+  port.onMessage.addListener((msg) =>
+    ready.then(() => {
+      if (msg.type === 'ended' && sideClip?.id === msg.id) {
+        sideClip.done();
+        sideClip = null;
+      }
+      if (msg.type === 'play' && chapter) play(msg.index, port);
+      if (msg.type === 'togglePlay') togglePlay(port);
+      if (msg.type === 'stop') stopReading();
+      if (msg.type === 'toggleTranslate') setTranslate(!translateOn);
+    }),
+  );
+  ready.then(() => {
+    sideSent = '';
+    update();
+  });
+});
+
+// The blocks go only when they change; the state, every time.
+function updateSide() {
+  if (!sidePorts.size || !settings) return;
+  const blocks = (chapter?.units || []).map((u) => ({
+    text: u.text,
+    tr: translateOn && !chapter.sameLang && !isCodeOnly(u.text) ? memory.get(u.text) || '' : '',
+    heading: /^H\d$/.test(u.el.tagName),
+  }));
+  const content = JSON.stringify({ key: chapter?.key, blocks });
+  const s = state();
+  const msg = { type: 'state', state: { ...s, status: statusText(s), title: bookTitle() } };
+  if (content !== sideSent) msg.blocks = blocks;
+  sideSent = content;
+  for (const port of sidePorts) port.postMessage(msg);
+}
+
+// ---------- WeRead ----------
+
+// WeRead draws book pages on a canvas, so the page has no text to translate.
+// weread-capture.js keeps the chapter HTML WeRead decrypts; it is laid out
+// off screen and used as the article, and shows in the side panel.
+function showChapterText(html) {
+  if (html === (pane?.html ?? '')) return;
+  pane?.host.remove();
+  pane = /\S/.test(html) ? buildPane(html, hashText(html), wereadTitles().book) : null;
+  if (pane) pane.html = html;
+}
+
+// Only the text and its structure are kept: no styles, images or attributes.
+function buildPane(html, hash, title) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.body.querySelectorAll('script,style,link,meta,iframe,object,embed,img,svg,video,audio,canvas').forEach((n) => n.remove());
+  for (const el of doc.body.querySelectorAll('*')) for (const { name } of [...el.attributes]) el.removeAttribute(name);
+  // Paragraphs written as plain divs become <p>, so they count as blocks.
+  for (const div of [...doc.body.querySelectorAll('div')].reverse()) {
+    if (div.querySelector(NESTED) || !/\S/.test(div.textContent)) continue;
+    const p = doc.createElement('p');
+    p.append(...div.childNodes);
+    div.replaceWith(p);
+  }
+  const host = document.createElement('div');
+  host.className = 'air-source';
+  host.setAttribute('aria-hidden', 'true');
+  host.append(...doc.body.childNodes);
+  document.body.append(host);
+  return { hash, title, host, root: host };
+}
+
+// ---------- WeRead: marking the page ----------
+
+// The block being read is found among the characters WeRead drew on the two
+// page canvases (weread-capture.js has them) and marked with boxes, one per
+// line. When it is on neither page, the book is turned towards it with
+// WeRead's own page buttons.
+let pageMarks = null;
+let turnedAt = 0;
+let turnedPages = null;
+let pageEnd = null; // { i, at }: block i leaves the page at this share of its audio
+const MATCH_CHARS = 10;
+
+addEventListener('resize', () => weread && markOnPage());
+
+function markOnPage() {
+  pageMarks?.remove();
+  pageMarks = null;
+  const u = reading && chapter?.units[reading.i];
+  if (!u) return;
+  const chars = pageChars();
+  const onPage = chars.map((c) => c.ch).join('');
+  const found = locate(onPage, u.text);
+  if (!found) return turnTowards(onPage);
+  // The block goes on over the page: turn when the voice gets that far.
+  pageEnd = found.rest > 0 ? { i: reading.i, at: (found.from + found.end - found.start) / found.length } : null;
+  const canvases = document.querySelectorAll('.wr_canvasContainer canvas');
+  const lines = new Map();
+  for (const { page, g } of chars.slice(found.start, found.end)) {
+    const key = `${page}:${Math.round(g[2])}`;
+    const line = lines.get(key) || { page, left: g[1], top: g[2], right: g[1] + g[3], bottom: g[2] + g[4] };
+    line.left = Math.min(line.left, g[1]);
+    line.right = Math.max(line.right, g[1] + g[3]);
+    line.bottom = Math.max(line.bottom, g[2] + g[4]);
+    lines.set(key, line);
+  }
+  pageMarks = document.createElement('div');
+  pageMarks.className = 'air-page-marks';
+  for (const line of lines.values()) {
+    const r = canvases[line.page]?.getBoundingClientRect();
+    if (!r) continue;
+    const box = pageMarks.appendChild(document.createElement('div'));
+    box.style.cssText = `left:${r.left + line.left - 3}px;top:${r.top + line.top - 3}px;width:${line.right - line.left + 6}px;height:${line.bottom - line.top + 6}px`;
+  }
+  document.body.append(pageMarks);
+}
+
+function pageChars() {
+  const chars = [];
+  for (const page of wereadPageGlyphs()) {
+    for (const g of page.glyphs) for (const ch of g[0]) if (/\S/.test(ch)) chars.push({ ch, page: page.index, g });
+  }
+  return chars;
+}
+
+// Where the block's text is among the characters on the pages: all of it, or
+// the part on these pages when it starts or ends on another one.
+function locate(onPage, text) {
+  const want = squash(text.replace(/`/g, ''));
+  if (!want || !onPage) return null;
+  const head = want.slice(0, MATCH_CHARS);
+  let start = onPage.indexOf(head);
+  let from = 0;
+  if (start < 0) {
+    // Begun on the page before: the pages start partway into the block.
+    from = want.indexOf(onPage.slice(0, Math.min(MATCH_CHARS, onPage.length)));
+    if (from <= 0) return null;
+    start = 0;
+  }
+  const end = start + Math.min(want.length - from, onPage.length - start);
+  return { start, end, from, length: want.length, rest: want.length - from - (end - start) };
+}
+
+// One click per page drawn, so a turn finishes before the next.
+function turnTowards(onPage) {
+  if (!settings.followVoice || !onPage) return;
+  if (turnedPages === wereadPageGlyphs() && Date.now() - turnedAt < 3000) return;
+  const shown = shownRange(onPage);
+  if (!shown) return;
+  const forward = reading.i > shown.last;
+  if (!forward && reading.i > shown.first) return;
+  turnPage(forward);
+}
+
+function turnPage(forward) {
+  const button = document.querySelector(forward ? '.renderTarget_pager_button_right' : '.renderTarget_pager_button:not(.renderTarget_pager_button_right)');
+  if (!button) return;
+  turnedAt = Date.now();
+  turnedPages = wereadPageGlyphs();
+  button.click();
+}
+
+// How far through its audio the block being read is, 0..1. The characters
+// are taken to be read at an even pace.
+function clipProgress() {
+  const clip = reading?.clip;
+  if (!clip?.duration) return 0;
+  const now = performance.now();
+  const paused = clip.pausedFor + (clip.pausedAt ? now - clip.pausedAt : 0);
+  return (now - clip.started - paused) / 1000 / clip.duration;
+}
+
+if (weread) {
+  setInterval(() => {
+    if (!pageEnd || !reading || reading.paused || pageEnd.i !== reading.i || !settings.followVoice) return;
+    if (clipProgress() < pageEnd.at) return;
+    pageEnd = null;
+    turnPage(true);
+  }, 250);
+}
+
+// The pages show one run of blocks; the longest run found, since a short
+// block (a date, say) can also turn up inside another one.
+function shownRange(onPage) {
+  let best = null;
+  let first = -1;
+  chapter.units.forEach((u, i) => {
+    if (!locate(onPage, u.text)) return (first = -1);
+    if (first < 0) first = i;
+    if (!best || i - first > best.last - best.first) best = { first, last: i };
+  });
+  return best;
+}
+
+function hashText(text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
 }

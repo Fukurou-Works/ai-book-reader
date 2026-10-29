@@ -10,6 +10,14 @@ class MismatchError extends Error {}
 // ---------- messaging ----------
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // Must open while the click that sent this still counts: before any await.
+  if (msg.type === 'openSidePanel') {
+    chrome.sidePanel.open({ tabId: sender.tab.id }).then(
+      () => sendResponse({ ok: true }),
+      (err) => sendResponse({ ok: false, error: err.message }),
+    );
+    return true;
+  }
   handle(msg, sender).then(
     (result) => sendResponse({ ok: true, result }),
     (err) => sendResponse({ ok: false, error: err?.message || String(err) }),
@@ -27,6 +35,8 @@ async function handle(msg) {
       return translateTexts(await getSettings(), msg);
     case 'speak':
       return speak(await getSettings(), msg.text);
+    case 'detect':
+      return detectLanguage(msg.text);
     case 'voices':
       return listVoices({ ...DEFAULT_SETTINGS, ...msg.settings });
     case 'testVoice': {
@@ -111,6 +121,14 @@ function parseTranslations(raw, count) {
     throw new MismatchError('Translations did not line up with the blocks');
   }
   return list.map((x) => x.trim());
+}
+
+// Chrome's guess at the text's language ("en", "zh-CN", ...), or '' when it
+// is unsure.
+async function detectLanguage(text) {
+  const { isReliable, languages } = await chrome.i18n.detectLanguage(text);
+  const top = languages?.[0];
+  return top && (isReliable || top.percentage >= 80) ? top.language : '';
 }
 
 function remember(key, value) {

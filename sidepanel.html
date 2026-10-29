@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AI Book Reader</title>
+    <link rel="stylesheet" href="ui.css" />
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body class="side">
+    <header>
+      <div class="title" id="title">AI Book Reader</div>
+      <div class="controls">
+        <button id="play" class="primary" type="button" title="Read aloud (Alt+Shift+R)">▶</button>
+        <button id="stop" type="button" title="Stop reading" hidden>■</button>
+        <button id="translate" type="button"></button>
+        <span id="status" class="status"></span>
+      </div>
+    </header>
+    <main id="blocks"></main>
+    <p id="empty" class="empty"></p>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

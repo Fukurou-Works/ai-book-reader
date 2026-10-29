@@ -2,18 +2,29 @@
   "manifest_version": 3,
   "name": "AI Book Reader",
   "version": "0.1.0",
-  "description": "Translates the article on any page (and O'Reilly book chapters) with AI and reads the translation aloud with Azure Speech.",
-  "permissions": ["storage", "scripting", "activeTab"],
+  "description": "Translates the article on any page (and O'Reilly and WeRead books) with AI and reads it aloud with Azure Speech.",
+  "permissions": ["storage", "scripting", "activeTab", "sidePanel"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["https://learning.oreilly.com/*"],
+      "matches": ["https://learning.oreilly.com/*", "https://weread.qq.com/*"],
       "js": ["shared.js", "reader.js"],
       "css": ["reader.css"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://weread.qq.com/*"],
+      "js": ["weread-capture.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://weread.qq.com/*"],
+      "js": ["weread-canvas.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
     }
   ],
   "icons": {
@@ -29,6 +40,9 @@
       "16": "icons/16.png",
       "32": "icons/32.png"
     }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   },
   "options_page": "options.html",
   "commands": {

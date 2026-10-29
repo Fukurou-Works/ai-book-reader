@@ -59,3 +59,23 @@
   bottom: 16px;
   z-index: 2147483000;
 }
+
+/* WeRead: the chapter text, kept off screen (but laid out, so its blocks
+   count) as the article. It shows in the side panel. */
+.air-source {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 600px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* WeRead: boxes over the lines of the paragraph being read, on the canvas. */
+.air-page-marks > div {
+  position: fixed;
+  z-index: 2147482000;
+  border-radius: 4px;
+  background: rgb(250 204 21 / 28%);
+  pointer-events: none;
+}
