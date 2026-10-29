@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="popup">
+    <label for="lang">Translate into</label>
+    <select id="lang"></select>
+    <label for="speechRate">Reading speed: <span id="speechRateValue"></span></label>
+    <input id="speechRate" type="range" min="0.5" max="2" step="0.1" />
+    <button id="translate" class="primary">Translate this page</button>
+    <button id="play" class="primary">Read aloud</button>
+    <button id="pick">Pick sections to translate</button>
+    <p class="hint" id="ruleHint"></p>
+    <label class="check" id="alwaysRow" hidden>
+      <input id="always" type="checkbox" />
+      <span>Always run on <span id="site"></span></span>
+    </label>
+    <p id="status" class="status"></p>
+    <div class="footer">
+      <span class="hint">Shortcut: Alt+Shift+R</span>
+      <span><a href="#" id="rules" hidden>Site rules</a> <a href="#" id="settings">Settings</a></span>
+    </div>
+    <script src="shared.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

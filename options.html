@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AI Book Reader settings</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options">
+    <h1>AI Book Reader</h1>
+    <form id="form">
+      <h2>Translation</h2>
+      <label for="preset">AI service</label>
+      <select id="preset"></select>
+
+      <label for="baseUrl">API base URL</label>
+      <input id="baseUrl" type="url" required placeholder="https://api.example.com/v1" />
+
+      <label for="apiKey">API key</label>
+      <input id="apiKey" type="password" required autocomplete="off" />
+      <p class="hint">Stored only in this browser and sent only to the API base URL above.</p>
+
+      <label for="model">Model</label>
+      <input id="model" list="models" required placeholder="Model name from your provider" />
+      <datalist id="models"></datalist>
+
+      <label for="targetLang">Translate into</label>
+      <select id="targetLang"></select>
+
+      <label class="check">
+        <input id="autoTranslate" type="checkbox" />
+        Translate automatically as soon as an article or chapter is found
+      </label>
+
+      <h2>Voice (Azure Speech)</h2>
+      <label for="azureRegion">Region</label>
+      <input id="azureRegion" required placeholder="eastus" />
+      <p class="hint">The region of your Speech resource in the Azure portal, for example eastus or westeurope.</p>
+
+      <label for="azureKey">Key</label>
+      <input id="azureKey" type="password" required autocomplete="off" />
+      <p class="hint">"Keys and Endpoint" page of your Speech resource. Stored only in this browser.</p>
+
+      <label for="azureEndpoint">Custom endpoint (optional)</label>
+      <input id="azureEndpoint" type="url" placeholder="Leave empty to use the region" />
+      <p class="hint">
+        Usually leave this empty. The "Endpoint" shown in the Azure portal is not needed; only Azure China or a private
+        speech host needs a value here.
+      </p>
+
+      <label for="voice">Voice</label>
+      <div class="row">
+        <select id="voice"></select>
+        <button type="button" id="loadVoices">Load voices</button>
+        <button type="button" id="sample">Play sample</button>
+      </div>
+
+      <h2>Reading aloud</h2>
+      <label for="speechRate">Reading speed: <span id="speechRateValue"></span></label>
+      <input id="speechRate" type="range" min="0.5" max="2" step="0.1" />
+      <p class="hint">How fast the voice reads. Use "Play sample" to hear it.</p>
+
+      <label class="check">
+        <input id="followVoice" type="checkbox" />
+        Scroll the page to keep the paragraph being read in view
+      </label>
+
+      <h2>Site rules</h2>
+      <p class="hint">
+        Choose which parts of a site are translated, with CSS selectors. The easiest way is "Pick sections" in the popup
+        or the "Sections" button on the page, which fill in these rules for you. Site: <code>example.com</code> is the
+        whole site, <code>*.example.com</code> its subdomains, <code>example.com/blog/*</code> the pages under /blog,
+        <code>example.com/about</code> one page. The most specific matching rule is used.
+      </p>
+      <div id="rules"></div>
+      <button type="button" id="addRule">Add rule</button>
+
+      <div class="actions">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="test">Test translation</button>
+      </div>
+      <p id="status" class="status"></p>
+    </form>
+    <script src="shared.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

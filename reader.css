@@ -1,0 +1,61 @@
+/* Translation shown under each original block, on its own tinted panel so it
+   stands apart from the original. */
+.air-tr {
+  position: relative;
+  display: block;
+  margin-top: 0.4em;
+  padding: 0.3em 0.6em;
+  border-left: 3px solid #0d9488;
+  border-radius: 0 6px 6px 0;
+  background: rgb(13 148 136 / 10%);
+  font-style: normal;
+}
+
+.air-tr .air-play {
+  all: unset;
+  position: absolute;
+  top: 0.1em;
+  left: -1.7em;
+  width: 1.3em;
+  height: 1.3em;
+  border-radius: 50%;
+  background: #0d9488;
+  color: #fff;
+  font: 0.6em/1.3em system-ui, sans-serif;
+  text-align: center;
+  text-transform: none;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.air-tr:hover .air-play,
+.air-tr .air-play:focus-visible {
+  opacity: 1;
+}
+
+/* The block being read aloud: the original turns yellow, the translation
+   panel stronger teal. */
+.air-reading {
+  border-radius: 4px;
+  background: rgb(250 204 21 / 22%);
+  box-shadow: 0 0 0 6px rgb(250 204 21 / 22%);
+}
+
+.air-reading > .air-tr {
+  background: rgb(13 148 136 / 18%);
+}
+
+.air-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147482999;
+  pointer-events: none;
+}
+
+.air-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+}
