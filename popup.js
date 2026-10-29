@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 let tabId = null;
+let windowId = null;
 let origin = null;
 let state = null;
 
@@ -9,6 +10,7 @@ init();
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   tabId = tab?.id;
+  windowId = tab?.windowId;
   const settings = await getSettings();
 
   for (const lang of LANGUAGES) $('lang').add(new Option(lang.name, lang.name));
@@ -16,7 +18,8 @@ async function init() {
   $('speechRate').value = settings.speechRate;
   showSpeechRate();
 
-  if (!settings.apiKey || !settings.azureKey) {
+  // Translating needs the AI key; reading aloud, the Azure key.
+  if (!settings.apiKey && !settings.azureKey) {
     disable();
     setStatus('Add your AI key and Azure Speech key in Settings first.', true);
     return;
@@ -29,7 +32,9 @@ async function init() {
   }
   origin = url.origin;
   $('rules').hidden = false;
-  if (url.hostname !== 'learning.oreilly.com') showAlways();
+  // WeRead's pages are a canvas: there are no sections to pick.
+  $('pick').hidden = url.hostname === 'weread.qq.com';
+  if (!BUILT_IN_HOSTS.includes(url.hostname)) showAlways();
   await refresh();
   setInterval(refresh, 1000);
 }
@@ -46,6 +51,12 @@ async function refresh() {
 }
 
 $('translate').addEventListener('click', () => command('toggleTranslate'));
+
+// Shows the page's text, translations and reading controls beside the page.
+// Opened straight from the click: Chrome allows it only during one.
+$('side').addEventListener('click', () => {
+  chrome.sidePanel.open({ windowId }).then(() => window.close());
+});
 $('play').addEventListener('click', () => command('togglePlay'));
 
 // The picker works on the page, so the popup gets out of the way.
@@ -128,9 +139,11 @@ function render() {
     return setStatus('No article found on this page. Use "Pick sections" to choose what to translate.');
   }
   $('translate').textContent = state.translateOn ? 'Hide translation' : 'Translate this page';
+  $('translate').disabled = !!state.sameLang;
   $('play').textContent = !state.reading ? 'Read aloud' : state.reading.paused ? 'Resume reading' : 'Pause reading';
   if (state.error) return setStatus(state.error, true);
   if (state.reading) return setStatus(`Reading block ${state.reading.index + 1} of ${state.total}.`);
+  if (state.sameLang) return setStatus(`This page is already in ${state.sameLang}, so it is read as it is.`);
   if (!state.translateOn) return setStatus('');
   setStatus(state.translated < state.total ? `Translated ${state.translated} of ${state.total} blocks...` : 'All translated.');
 }
