@@ -19,13 +19,40 @@ new MutationObserver((records) => {
   }
 }).observe(document, { childList: true, subtree: true });
 
+// Reading that went on into a later chapter before WeRead's window title
+// caught up: { title, from }, from being the window's chapter then.
+let wereadAhead = null;
+
 // The open chapter: the newest copy holding the chapter title from the window
 // title ("Book - Chapter - Author - 微信读书"), since WeRead also lays out
-// the next chapter ahead of time.
+// the next chapter ahead of time. Reading that went on is ahead of it until
+// the window title changes.
 function wereadChapter() {
-  const chapter = squash(wereadTitles().chapter);
-  const match = chapter && wereadCopies.findLast((c) => c.text.includes(chapter));
-  return (match || wereadCopies.at(-1))?.html || '';
+  const shown = wereadTitles().chapter;
+  if (wereadAhead && shown !== wereadAhead.from) wereadAhead = null;
+  for (const title of [wereadAhead?.title, shown]) {
+    const match = title && wereadCopies.findLast((c) => c.text.includes(squash(title)));
+    if (match) return match.html;
+  }
+  return wereadAhead ? '' : wereadCopies.at(-1)?.html || '';
+}
+
+// Moves reading on to the next chapter in WeRead's table of contents. False
+// when there is none, or it is locked.
+function wereadGoNext() {
+  const items = [...document.querySelectorAll('.readerCatalog_list_item')];
+  const current = squash(wereadAhead?.title || wereadTitles().chapter);
+  const i = items.findIndex((li) => squash(li.querySelector('.readerCatalog_list_item_title_text')?.textContent || '') === current);
+  const next = items[i + 1];
+  if (i < 0 || !next || next.matches('.readerCatalog_list_item_disabled')) return false;
+  const title = next.querySelector('.readerCatalog_list_item_title_text').textContent.trim();
+  wereadAhead = { title, from: wereadAhead?.from ?? wereadTitles().chapter };
+  return true;
+}
+
+// Whether WeRead has laid out the next chapter's text yet.
+function wereadHasChapter(title) {
+  return wereadCopies.some((c) => c.text.includes(squash(title)));
 }
 
 function wereadTitles() {
