@@ -75,8 +75,9 @@ function tick() {
     showChapterText(wereadChapter());
     if (reading) markOnPage(); // retries a page turn that didn't happen
   }
-  // WeRead may swap the chapter text before or after the address changes.
-  const key = location.href.replace(/#.*/, '') + (pane ? `#${pane.hash}` : '');
+  // A WeRead chapter is known by its text: the address changes before or
+  // after it, or not at all when reading goes on into the next chapter.
+  const key = pane ? `${location.origin}/weread#${pane.hash}` : location.href.replace(/#.*/, '');
   const roots = findRoots(key);
   if (!roots.length) {
     if (chapter) leaveChapter();
@@ -189,6 +190,11 @@ async function enterChapter(roots, key) {
   renderAll();
   pump();
   update();
+  if (carryOn && Date.now() < carryOn.until) {
+    chapter.carried = true;
+    play(0, carryOn.port);
+  }
+  carryOn = null;
 }
 
 // A page already in the target language is read as it is, untranslated.
@@ -545,7 +551,9 @@ async function play(from, port = null) {
       if (g !== readGen) return;
       reading.i++;
     }
-    if (g === readGen) stopReading();
+    if (g !== readGen) return;
+    if (weread && reading.i >= chapter.units.length) return nextChapter();
+    stopReading();
   } catch (err) {
     if (g !== readGen) return;
     stopReading();
@@ -1055,6 +1063,7 @@ let pageMarks = null;
 let turnedAt = 0;
 let turnedPages = null;
 let pageEnd = null; // { i, at }: block i leaves the page at this share of its audio
+let carryOn = null; // { port, until }: reading goes on in the next chapter once it opens
 const MATCH_CHARS = 10;
 
 addEventListener('resize', () => weread && markOnPage());
@@ -1122,7 +1131,8 @@ function turnTowards(onPage) {
   if (!settings.followVoice || !onPage) return;
   if (turnedPages === wereadPageGlyphs() && Date.now() - turnedAt < 3000) return;
   const shown = shownRange(onPage);
-  if (!shown) return;
+  // A chapter reading went on into is ahead of the pages.
+  if (!shown) return chapter.carried && turnPage(true);
   const forward = reading.i > shown.last;
   if (!forward && reading.i > shown.first) return;
   turnPage(forward);
@@ -1166,6 +1176,19 @@ function shownRange(onPage) {
     if (!best || i - first > best.last - best.first) best = { first, last: i };
   });
   return best;
+}
+
+// At the end of a WeRead chapter, reading goes on into the next one. Its text
+// is ready if WeRead has laid it out (it does so ahead of time); if not,
+// turning the page makes it. tick then switches to it, and enterChapter
+// starts reading it.
+function nextChapter() {
+  const port = reading.port;
+  stopReading();
+  if (!wereadGoNext()) return;
+  carryOn = { port, until: Date.now() + 15000 };
+  if (!wereadHasChapter(wereadAhead.title)) turnPage(true);
+  tick();
 }
 
 function hashText(text) {
