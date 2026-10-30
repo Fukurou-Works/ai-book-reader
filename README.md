@@ -37,6 +37,11 @@ The extension popup has the same buttons, plus the language and the reading spee
 
 **Side panel** on the bar, or **Open side panel** in the popup, opens Chrome's side panel next to the page. It shows the article (or WeRead chapter) as the extension found it: every block with its translation under it, the block being read highlighted and kept in view. Hover a block and click its **▶** to read from there; the panel also has play/pause, stop and Translate. It follows the tab you are on. Reading started from the side panel plays its sound there (Chrome only lets a page play sound after a click in that page), so closing the panel stops it.
 
+The side panel has two tabs:
+
+- **Text** (right): the article as described above.
+- **Guide** (left): a short summary, the main points in order, and the main people (when the article has any), written in your target language by the AI model when you open the tab. Click a main point to see its paragraph in the Text tab; **↻** makes them again. Below them, ask questions about the article: answers come from the article (the model says when it does not cover something), and numbers like **[12]** link to the paragraph they refer to. Each article or chapter keeps its own conversation while the panel is open. Both need an AI API key, even for a page that is not translated.
+
 ## Choosing the sections to translate
 
 If the extension picks the wrong part of a page, or misses a part, pick the sections yourself (the same idea as Stylebot):
@@ -86,8 +91,8 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `weread-capture.js` | Runs on WeRead from page start and keeps the chapter HTML WeRead briefly decrypts, and the character positions from `weread-canvas.js`, for `reader.js` |
 | `weread-canvas.js` | Runs in WeRead's own JavaScript world and records where each character is drawn on the page canvases |
 | `reader.css` | Translation, highlight and bar styles, the off-screen WeRead text, and the marks and **▶** buttons over WeRead pages |
-| `sidepanel.*` | Side panel: connects to the active tab's page script, shows its blocks, translations and reading state, and plays the sound of reading started there |
-| `background.js` | Service worker: AI calls (with retries and batch splitting), language detection, Azure Speech synthesis and voice list |
+| `sidepanel.*` | Side panel: connects to the active tab's page script, shows its blocks, translations and reading state (Text tab), the main points, people and questions about the article (Guide tab), and plays the sound of reading started there |
+| `background.js` | Service worker: AI calls (translation with retries and batch splitting; the Guide's main points and answers, with the article as a cached system prompt), language detection, Azure Speech synthesis and voice list |
 | `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection |
 | `popup.*`, `options.*`, `ui.css` | Toolbar popup and settings page |
 | `icons/` | `icon.svg` and the PNG sizes made from it |

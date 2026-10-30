@@ -1,6 +1,8 @@
 // Shows the active tab's article, as the page script found it: each block's
 // text and translation, the block being read, and the reading controls. The
-// page script does the work; this connects to it and follows the tab.
+// page script does the work; this connects to it and follows the tab. The
+// Guide tab has the article's main points and people, and answers questions
+// about it (both from the AI model, through background.js).
 const $ = (id) => document.getElementById(id);
 
 let port = null;
@@ -10,6 +12,19 @@ let reading = -1;
 // click in it, and a click in the side panel doesn't count for the tab.
 let audioCtx = null;
 let source = null;
+
+let blocks = []; // the article's blocks, as last sent
+let articleKey = ''; // the article's text, hashed; '' when there is none
+let articleTitle = '';
+const guides = new Map(); // articleKey -> { status: 'loading' | 'done' | 'error', guide, error }
+const chats = new Map(); // articleKey -> [{ role: 'user' | 'assistant' | 'error', content, failed }]
+let asking = ''; // articleKey of the question waiting for its answer
+let guideTimer = 0;
+let tab = 'text';
+try {
+  tab = localStorage.getItem('tab') === 'guide' ? 'guide' : 'text';
+} catch {}
+showTab(tab);
 
 attach();
 chrome.tabs.onActivated.addListener(attach);
@@ -42,8 +57,9 @@ function onMessage(msg) {
   if (msg.type === 'audioPause') return audioCtx?.suspend();
   if (msg.type === 'audioResume') return audioCtx?.resume();
   if (msg.type === 'audioStop') return stopClip();
-  const { state, blocks } = msg;
-  if (blocks) renderBlocks(blocks);
+  const { state } = msg;
+  articleTitle = state.title || '';
+  if (msg.blocks) renderBlocks(msg.blocks);
   $('title').textContent = state.title || 'AI Book Reader';
   $('play').textContent = state.reading && !state.reading.paused ? '❚❚' : '▶';
   $('stop').hidden = !state.reading;
@@ -56,7 +72,8 @@ function onMessage(msg) {
   markReading(state.reading ? state.reading.index : -1);
 }
 
-function renderBlocks(blocks) {
+function renderBlocks(list) {
+  setArticle(list);
   const main = $('blocks');
   main.replaceChildren();
   blocks.forEach((b, i) => {
@@ -104,6 +121,7 @@ function markReading(i, scroll = true) {
 }
 
 function showEmpty(text) {
+  setArticle([]);
   $('blocks').replaceChildren();
   $('empty').textContent = text;
   reading = -1;
@@ -157,3 +175,213 @@ $('blocks').addEventListener('click', (event) => {
   startAudio();
   send('play', { index: Number(button.parentElement.dataset.i) });
 });
+
+// ---------- tabs ----------
+
+function showTab(name) {
+  tab = name;
+  try {
+    localStorage.setItem('tab', name);
+  } catch {}
+  for (const button of document.querySelectorAll('.tabs button')) {
+    button.setAttribute('aria-selected', String(button.dataset.tab === name));
+  }
+  $('guide').hidden = name !== 'guide';
+  $('text').hidden = name !== 'text';
+  if (name === 'guide') scheduleGuide(0);
+  else document.querySelector('.block.reading')?.scrollIntoView({ block: 'center' });
+}
+
+document.querySelector('.tabs').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-tab]');
+  if (button) showTab(button.dataset.tab);
+});
+
+// Shows block i in the Text tab.
+function jumpTo(i) {
+  const el = document.querySelector(`.block[data-i="${i}"]`);
+  if (!el) return;
+  showTab('text');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1500);
+}
+
+// ---------- guide ----------
+
+// Translations arriving change the blocks, not the article: it is known by
+// its original text.
+function setArticle(list) {
+  blocks = list;
+  const key = list.length ? hashText(list.map((b) => b.text).join('\n')) : '';
+  if (key === articleKey) return;
+  articleKey = key;
+  renderGuide();
+  renderChat();
+  scheduleGuide();
+}
+
+// The main points are made when the Guide tab shows, once the article has
+// settled (a page can still be adding to it).
+function scheduleGuide(delay = 1000) {
+  clearTimeout(guideTimer);
+  if (tab !== 'guide' || !articleKey || guides.has(articleKey)) return;
+  guideTimer = setTimeout(() => makeGuide(false), delay);
+}
+
+async function makeGuide(fresh) {
+  const key = articleKey;
+  if (!key) return;
+  guides.set(key, { status: 'loading' });
+  renderGuide();
+  const res = await request({ type: 'guide', fresh, ...article() });
+  guides.set(key, res.ok ? { status: 'done', guide: res.result } : { status: 'error', error: res.error });
+  if (key === articleKey) renderGuide();
+}
+
+function article() {
+  return { title: articleTitle, blocks: blocks.map((b) => ({ text: b.text, heading: !!b.heading })) };
+}
+
+async function request(msg) {
+  try {
+    return (await chrome.runtime.sendMessage(msg)) || { ok: false, error: 'No reply from the extension' };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function renderGuide() {
+  const entry = guides.get(articleKey);
+  const status = $('guide-status');
+  status.classList.toggle('error', entry?.status === 'error');
+  if (!articleKey) status.textContent = 'No article on this page yet.';
+  else if (!entry || entry.status === 'loading') status.textContent = 'Reading the article for its main points...';
+  else if (entry.status === 'error') status.textContent = entry.error;
+  else status.textContent = '';
+  $('regenerate').hidden = !entry || entry.status === 'loading';
+  $('ask').hidden = !articleKey;
+  const content = $('guide-content');
+  content.replaceChildren();
+  const guide = entry?.status === 'done' ? entry.guide : null;
+  if (!guide) return;
+  if (guide.summary) content.appendChild(document.createElement('p')).textContent = guide.summary;
+  if (guide.points.length) {
+    content.appendChild(document.createElement('h2')).textContent = 'Main points';
+    const ol = content.appendChild(document.createElement('ol'));
+    for (const point of guide.points) {
+      const li = ol.appendChild(document.createElement('li'));
+      li.className = 'point';
+      li.textContent = point.text;
+      if (point.block >= 0) {
+        li.dataset.block = point.block;
+        li.title = 'Show in the text';
+      }
+    }
+  }
+  if (guide.people.length) {
+    content.appendChild(document.createElement('h2')).textContent = 'People';
+    const ul = content.appendChild(document.createElement('ul'));
+    for (const person of guide.people) {
+      const li = ul.appendChild(document.createElement('li'));
+      li.appendChild(document.createElement('b')).textContent = person.name;
+      if (person.about) li.append(`: ${person.about}`);
+    }
+  }
+}
+
+$('regenerate').addEventListener('click', () => makeGuide(true));
+
+$('guide-scroll').addEventListener('click', (event) => {
+  const target = event.target.closest('[data-block]');
+  if (target) jumpTo(Number(target.dataset.block));
+});
+
+// ---------- questions ----------
+
+function renderChat() {
+  const chat = $('chat');
+  chat.replaceChildren();
+  for (const m of chats.get(articleKey) || []) {
+    const el = chat.appendChild(document.createElement('div'));
+    el.className = `msg ${m.role}`;
+    if (m.role === 'assistant') el.append(...withRefs(m.content));
+    else el.textContent = m.content;
+  }
+  if (asking && asking === articleKey) {
+    const el = chat.appendChild(document.createElement('div'));
+    el.className = 'msg assistant waiting';
+    el.textContent = 'Thinking...';
+  }
+  $('send').disabled = !!asking;
+}
+
+// "[12]" in an answer points to block 12: a link to it.
+function withRefs(text) {
+  return text.split(/(\[\d+\])/).map((part) => {
+    const n = /^\[(\d+)\]$/.exec(part)?.[1];
+    if (n === undefined || Number(n) >= blocks.length) return part;
+    const ref = document.createElement('button');
+    ref.type = 'button';
+    ref.className = 'ref';
+    ref.dataset.block = n;
+    ref.title = 'Show in the text';
+    ref.textContent = part;
+    return ref;
+  });
+}
+
+async function ask(question) {
+  const key = articleKey;
+  if (!key || asking || !question) return;
+  const list = chats.get(key) || [];
+  chats.set(key, list);
+  // Earlier answered turns, starting with a question.
+  const history = list.filter((m) => m.role !== 'error' && !m.failed).slice(-12).map(({ role, content }) => ({ role, content }));
+  const turn = { role: 'user', content: question };
+  list.push(turn);
+  asking = key;
+  renderChat();
+  scrollChat();
+  const res = await request({ type: 'ask', question, history, ...article() });
+  if (res.ok) list.push({ role: 'assistant', content: res.result });
+  else {
+    turn.failed = true;
+    list.push({ role: 'error', content: res.error });
+  }
+  asking = '';
+  if (key === articleKey) {
+    renderChat();
+    scrollChat();
+  }
+}
+
+function scrollChat() {
+  const scroll = $('guide-scroll');
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
+$('ask').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const question = $('question').value.trim();
+  if (!question || asking || !articleKey) return;
+  $('question').value = '';
+  ask(question);
+});
+
+// Enter sends, Shift+Enter starts a new line; Enter that picks a word in an
+// input method (Chinese, Japanese) does neither.
+$('question').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  $('ask').requestSubmit();
+});
+
+function hashText(text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+renderGuide();
+renderChat();
