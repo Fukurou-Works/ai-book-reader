@@ -71,7 +71,7 @@ let wereadPages = [];
 addEventListener('message', (event) => {
   if (event.source !== window || event.data?.source !== 'air-weread-canvas') return;
   wereadPages = event.data.pages;
-  if (typeof markOnPage === 'function') markOnPage();
+  if (typeof pagesDrawn === 'function') pagesDrawn();
 });
 
 function wereadPageGlyphs() {
