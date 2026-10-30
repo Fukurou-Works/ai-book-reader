@@ -72,6 +72,9 @@ async function init() {
 // changes without a load, and the article body may be re-rendered any time.
 function tick() {
   if (weread) {
+    // Once reading that went on into the next chapter stops, the book's own
+    // chapter shows again.
+    if (wereadAhead && !reading && !(carryOn && Date.now() < carryOn.until)) wereadStayHere();
     showChapterText(wereadChapter());
     if (reading) markOnPage(); // retries a page turn that didn't happen
   }
