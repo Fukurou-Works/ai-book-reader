@@ -17,8 +17,28 @@
         <span id="status" class="status"></span>
       </div>
     </header>
-    <main id="blocks"></main>
-    <p id="empty" class="empty"></p>
+    <nav class="tabs" role="tablist">
+      <button id="tab-guide" type="button" role="tab" data-tab="guide">Guide</button>
+      <button id="tab-text" type="button" role="tab" data-tab="text">Text</button>
+    </nav>
+    <section id="guide" class="pane" role="tabpanel" hidden>
+      <div id="guide-scroll" class="guide-scroll">
+        <div class="guide-head">
+          <span id="guide-status" class="status"></span>
+          <button id="regenerate" type="button" title="Make the main points again" hidden>↻</button>
+        </div>
+        <div id="guide-content"></div>
+        <div id="chat" class="chat"></div>
+      </div>
+      <form id="ask" class="ask">
+        <textarea id="question" rows="2" placeholder="Ask about this article (Enter to send)"></textarea>
+        <button id="send" type="submit" class="primary">Ask</button>
+      </form>
+    </section>
+    <section id="text" class="pane" role="tabpanel">
+      <main id="blocks"></main>
+      <p id="empty" class="empty"></p>
+    </section>
     <script src="sidepanel.js"></script>
   </body>
 </html>
