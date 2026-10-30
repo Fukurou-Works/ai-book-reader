@@ -75,6 +75,8 @@ function tick() {
     showChapterText(wereadChapter());
     if (reading) markOnPage(); // retries a page turn that didn't happen
   }
+  // Once the chapter it belongs to is known.
+  if (weread) queueMicrotask(() => drawPagePlays());
   // A WeRead chapter is known by its text: the address changes before or
   // after it, or not at all when reading goes on into the next chapter.
   const key = pane ? `${location.origin}/weread#${pane.hash}` : location.href.replace(/#.*/, '');
@@ -448,11 +450,11 @@ function renderUnit(u) {
 document.addEventListener(
   'click',
   (event) => {
-    const button = event.target.closest?.('.air-play');
+    const button = event.target.closest?.('.air-play, .air-page-play');
     if (!button || !chapter) return;
     event.preventDefault();
     event.stopPropagation();
-    const i = chapter.units.findIndex((u) => u.node?.contains(button));
+    const i = button.dataset.i ? Number(button.dataset.i) : chapter.units.findIndex((u) => u.node?.contains(button));
     if (i >= 0) play(i);
   },
   true,
@@ -529,6 +531,7 @@ async function play(from, port = null) {
   }
   pump();
   const g = ++readGen;
+  followHeld = null;
   reading = { i: from, paused: false, port };
   update();
   try {
@@ -1064,9 +1067,49 @@ let turnedAt = 0;
 let turnedPages = null;
 let pageEnd = null; // { i, at }: block i leaves the page at this share of its audio
 let carryOn = null; // { port, until }: reading goes on in the next chapter once it opens
+let ourTurnUntil = 0; // the next page drawn before this is the turn we made
+let drawnText = ''; // the characters on the pages last drawn
+// { i, pages }: the reader turned the pages away from the voice while it read
+// block i, to pages with these characters.
+let followHeld = null;
 const MATCH_CHARS = 10;
 
-addEventListener('resize', () => weread && markOnPage());
+let overlayFrame = 0;
+
+// Called by weread-capture.js when WeRead has drawn the pages. A turn we did
+// not make is the reader's: the voice stops pulling the book along (so they
+// can page back, even into the chapter before) until they turn to where it
+// is reading, it reads on into the pages they are on, or reading starts
+// somewhere else. See markOnPage.
+function pagesDrawn() {
+  const text = pageChars().map((c) => c.ch).join('');
+  if (text !== drawnText) {
+    if (Date.now() < ourTurnUntil) ourTurnUntil = 0; // the one turn we made
+    else if (reading && !followHeld) followHeld = { i: reading.i, pages: text };
+  }
+  drawnText = text;
+  placePageOverlays();
+}
+
+// The marks and play buttons are fixed boxes over the canvas, so they move
+// with it.
+function placePageOverlays() {
+  cancelAnimationFrame(overlayFrame);
+  overlayFrame = requestAnimationFrame(() => {
+    markOnPage();
+    drawPagePlays(true);
+  });
+}
+
+if (weread) {
+  addEventListener('resize', placePageOverlays);
+  addEventListener('scroll', placePageOverlays, { capture: true, passive: true });
+  // WeRead acts on presses on the page (selecting text, the toolbar); a
+  // press on our buttons is ours alone.
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+    document.addEventListener(type, (event) => event.target.closest?.('.air-page-play') && event.stopPropagation(), true);
+  }
+}
 
 function markOnPage() {
   pageMarks?.remove();
@@ -1077,6 +1120,9 @@ function markOnPage() {
   const onPage = chars.map((c) => c.ch).join('');
   const found = locate(onPage, u.text);
   if (!found) return turnTowards(onPage);
+  // Still the pages turned to, with the block that was being read: the part
+  // the voice has got to may be further on, so the hold stays.
+  if (followHeld && (followHeld.i !== reading.i || followHeld.pages !== drawnText)) followHeld = null;
   // The block goes on over the page: turn when the voice gets that far.
   pageEnd = found.rest > 0 ? { i: reading.i, at: (found.from + found.end - found.start) / found.length } : null;
   const canvases = document.querySelectorAll('.wr_canvasContainer canvas');
@@ -1098,6 +1144,42 @@ function markOnPage() {
     box.style.cssText = `left:${r.left + line.left - 3}px;top:${r.top + line.top - 3}px;width:${line.right - line.left + 6}px;height:${line.bottom - line.top + 6}px`;
   }
   document.body.append(pageMarks);
+}
+
+// A ▶ beside the first line of each paragraph that starts on the pages, to
+// read aloud from there.
+let pagePlays = null;
+let playsDrawn = null; // [pages, units] the buttons were placed for
+
+function drawPagePlays(force = false) {
+  const pages = wereadPageGlyphs();
+  if (!force && playsDrawn?.[0] === pages && playsDrawn[1] === chapter?.units) return;
+  playsDrawn = [pages, chapter?.units];
+  pagePlays?.remove();
+  pagePlays = null;
+  if (!chapter) return;
+  const chars = pageChars();
+  const onPage = chars.map((c) => c.ch).join('');
+  const shown = shownRange(onPage);
+  if (!shown) return;
+  const canvases = document.querySelectorAll('.wr_canvasContainer canvas');
+  pagePlays = document.createElement('div');
+  pagePlays.className = 'air-page-plays';
+  for (let i = shown.first; i <= shown.last; i++) {
+    const found = locate(onPage, chapter.units[i].text);
+    if (!found || found.from > 0) continue; // begun on the page before
+    const { page, g } = chars[found.start];
+    const r = canvases[page]?.getBoundingClientRect();
+    if (!r) continue;
+    const button = pagePlays.appendChild(document.createElement('button'));
+    button.type = 'button';
+    button.className = 'air-page-play';
+    button.title = 'Read aloud from here';
+    button.textContent = '▶';
+    button.dataset.i = i;
+    button.style.cssText = `left:${r.left + g[1] - 22}px;top:${r.top + g[2] + g[4] / 2 - 8}px`;
+  }
+  document.body.append(pagePlays);
 }
 
 function pageChars() {
@@ -1128,7 +1210,7 @@ function locate(onPage, text) {
 
 // One click per page drawn, so a turn finishes before the next.
 function turnTowards(onPage) {
-  if (!settings.followVoice || !onPage) return;
+  if (!settings.followVoice || followHeld || !onPage) return;
   if (turnedPages === wereadPageGlyphs() && Date.now() - turnedAt < 3000) return;
   const shown = shownRange(onPage);
   // A chapter reading went on into is ahead of the pages.
@@ -1142,6 +1224,7 @@ function turnPage(forward) {
   const button = document.querySelector(forward ? '.renderTarget_pager_button_right' : '.renderTarget_pager_button:not(.renderTarget_pager_button_right)');
   if (!button) return;
   turnedAt = Date.now();
+  ourTurnUntil = turnedAt + 2000;
   turnedPages = wereadPageGlyphs();
   button.click();
 }
@@ -1158,7 +1241,7 @@ function clipProgress() {
 
 if (weread) {
   setInterval(() => {
-    if (!pageEnd || !reading || reading.paused || pageEnd.i !== reading.i || !settings.followVoice) return;
+    if (!pageEnd || !reading || reading.paused || pageEnd.i !== reading.i || !settings.followVoice || followHeld) return;
     if (clipProgress() < pageEnd.at) return;
     pageEnd = null;
     turnPage(true);

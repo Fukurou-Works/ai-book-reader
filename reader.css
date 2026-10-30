@@ -71,6 +71,29 @@
   pointer-events: none;
 }
 
+/* WeRead: a play button beside the first line of each paragraph on the
+   canvas, faint until pointed at. */
+.air-page-play {
+  all: unset;
+  position: fixed;
+  z-index: 2147482001;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0d9488;
+  color: #fff;
+  font: 8px/16px system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.3;
+  transition: opacity 0.15s;
+}
+
+.air-page-play:hover,
+.air-page-play:focus-visible {
+  opacity: 1;
+}
+
 /* WeRead: boxes over the lines of the paragraph being read, on the canvas. */
 .air-page-marks > div {
   position: fixed;
