@@ -176,6 +176,28 @@ $('blocks').addEventListener('click', (event) => {
   send('play', { index: Number(button.parentElement.dataset.i) });
 });
 
+// ---------- text size ----------
+
+const TEXT_SIZES = { min: 12, max: 28, default: 15 };
+let textSize = TEXT_SIZES.default;
+try {
+  textSize = Number(localStorage.getItem('textSize')) || TEXT_SIZES.default;
+} catch {}
+setTextSize(textSize);
+
+function setTextSize(px) {
+  textSize = Math.min(TEXT_SIZES.max, Math.max(TEXT_SIZES.min, px));
+  document.body.style.setProperty('--text-size', `${textSize}px`);
+  $('smaller').disabled = textSize <= TEXT_SIZES.min;
+  $('larger').disabled = textSize >= TEXT_SIZES.max;
+  try {
+    localStorage.setItem('textSize', String(textSize));
+  } catch {}
+}
+
+$('smaller').addEventListener('click', () => setTextSize(textSize - 1));
+$('larger').addEventListener('click', () => setTextSize(textSize + 1));
+
 // ---------- tabs ----------
 
 function showTab(name) {

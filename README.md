@@ -35,7 +35,7 @@ The extension popup has the same buttons, plus the language and the reading spee
 
 ## Side panel
 
-**Side panel** on the bar, or **Open side panel** in the popup, opens Chrome's side panel next to the page. It shows the article (or WeRead chapter) as the extension found it: every block with its translation under it, the block being read highlighted and kept in view. Hover a block and click its **▶** to read from there; the panel also has play/pause, stop and Translate. It follows the tab you are on. Reading started from the side panel plays its sound there (Chrome only lets a page play sound after a click in that page), so closing the panel stops it.
+**Side panel** on the bar, or **Open side panel** in the popup, opens Chrome's side panel next to the page. It shows the article (or WeRead chapter) as the extension found it: every block with its translation under it, the block being read highlighted and kept in view. Hover a block and click its **▶** to read from there; the panel also has play/pause, stop and Translate, and **A−** / **A+** to change the text size in both tabs (kept for next time). It follows the tab you are on. Reading started from the side panel plays its sound there (Chrome only lets a page play sound after a click in that page), so closing the panel stops it.
 
 The side panel has two tabs:
 
