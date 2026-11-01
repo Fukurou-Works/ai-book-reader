@@ -1,8 +1,9 @@
 // Shows the active tab's article, as the page script found it: each block's
 // text and translation, the block being read, and the reading controls. The
-// page script does the work; this connects to it and follows the tab. The
-// Guide tab has the article's main points and people, and answers questions
-// about it (both from the AI model, through background.js).
+// page script does the work; this connects to it and follows the tab. A PDF
+// has no page script: sidepanel-pdf.js reads it here, behind the same kind
+// of connection. The Guide tab has the article's main points and people, and
+// answers questions about it (both from the AI model, through background.js).
 const $ = (id) => document.getElementById(id);
 
 let port = null;
@@ -26,29 +27,40 @@ try {
 } catch {}
 showTab(tab);
 
+let attachSeq = 0; // see attach
 attach();
 chrome.tabs.onActivated.addListener(attach);
 // The page script may not be there yet (a page still loading, or another
 // site before the popup starts it), and goes away when the page reloads.
 setInterval(() => port || attach(), 2000);
+// A tab going to another page (to or from a PDF, say).
+chrome.tabs.onUpdated.addListener((id, info) => {
+  if (id === tabId && (info.url || info.status === 'loading')) attach();
+});
 
 async function attach() {
+  const seq = ++attachSeq;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id || (tab.id === tabId && port)) return;
-  connect(tab.id);
+  const pdfUrl = tab?.id ? await PdfReader.urlOf(tab) : '';
+  // Only the latest call goes on: they can overlap.
+  if (seq !== attachSeq || !tab?.id) return;
+  if (tab.id === tabId && port && (port.url || '') === pdfUrl) return;
+  connect(tab.id, pdfUrl);
 }
 
-function connect(id) {
+function connect(id, pdfUrl) {
   port?.disconnect();
   tabId = id;
-  const p = chrome.tabs.connect(id, { name: 'side', frameId: 0 });
+  const p = pdfUrl ? PdfReader.open(pdfUrl) : chrome.tabs.connect(id, { name: 'side', frameId: 0 });
   port = p;
+  pdfList = '';
+  renderPdf(null);
   p.onMessage.addListener(onMessage);
   p.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     if (port !== p) return;
     port = null;
-    showEmpty('No article on this page. On sites other than O\'Reilly and WeRead, start AI Book Reader from its toolbar button first.');
+    showEmpty('No article on this page. On sites other than O\'Reilly and WeRead, and for PDFs, start AI Book Reader from its toolbar button first.');
   });
 }
 
@@ -59,7 +71,9 @@ function onMessage(msg) {
   if (msg.type === 'audioStop') return stopClip();
   const { state } = msg;
   articleTitle = state.title || '';
+  renderPdf(msg.pdf);
   if (msg.blocks) renderBlocks(msg.blocks);
+  if (msg.scrollTo >= 0) showBlock(msg.scrollTo);
   $('title').textContent = state.title || 'AI Book Reader';
   $('play').textContent = state.reading && !state.reading.paused ? '❚❚' : '▶';
   $('stop').hidden = !state.reading;
@@ -68,7 +82,7 @@ function onMessage(msg) {
   $('play').disabled = !state.found;
   $('status').textContent = state.status;
   $('status').classList.toggle('error', !!state.error);
-  if (!state.found) showEmpty('Waiting for the article on this page...');
+  if (!state.found) showEmpty(msg.pdf ? msg.pdf.message : 'Waiting for the article on this page...');
   markReading(state.reading ? state.reading.index : -1);
 }
 
@@ -165,7 +179,8 @@ function startAudio() {
 
 $('play').addEventListener('click', () => {
   startAudio();
-  send('togglePlay');
+  // Where to start, for a PDF: the page script finds that itself.
+  send('togglePlay', { from: firstShown() });
 });
 $('stop').addEventListener('click', () => send('stop'));
 $('translate').addEventListener('click', () => send('toggleTranslate'));
@@ -174,6 +189,76 @@ $('blocks').addEventListener('click', (event) => {
   if (!button) return;
   startAudio();
   send('play', { index: Number(button.parentElement.dataset.i) });
+});
+
+// The first block showing in the Text tab (or last showing, while the Guide
+// tab is open).
+let lastShown = 0;
+function firstShown() {
+  if ($('text').hidden) return lastShown;
+  const main = $('blocks');
+  const edge = main.getBoundingClientRect().top + 4;
+  const el = [...main.children].find((b) => b.getBoundingClientRect().bottom > edge);
+  lastShown = el ? Number(el.dataset.i) : 0;
+  return lastShown;
+}
+
+function showBlock(i) {
+  if (i === 0) $('blocks').scrollTop = 0;
+  else document.querySelector(`.block[data-i="${i}"]`)?.scrollIntoView({ block: 'start' });
+}
+
+// ---------- PDF sections and access ----------
+
+let pdfList = ''; // the sections in the list, as JSON
+let pdfSection = -1;
+let viewTimer = 0;
+
+// pdf: from sidepanel-pdf.js, or null for a web page.
+function renderPdf(pdf) {
+  $('pdfbar').hidden = !pdf?.sections.length;
+  $('pdf-access').hidden = !pdf?.access;
+  pdfSection = pdf ? pdf.section : -1;
+  if (!pdf) return;
+  const list = JSON.stringify(pdf.sections);
+  if (list !== pdfList) {
+    pdfList = list;
+    const indent = String.fromCharCode(160).repeat(3);
+    $('chapter').replaceChildren(...pdf.sections.map((s, i) => new Option(indent.repeat(s.level) + s.title, String(i))));
+  }
+  if (pdf.section >= 0) $('chapter').value = String(pdf.section);
+  $('prevChapter').disabled = pdf.section <= 0;
+  $('nextChapter').disabled = pdf.section < 0 || pdf.section >= pdf.sections.length - 1;
+  $('allow').hidden = pdf.access !== 'permission';
+  $('allow').textContent = `Allow access to ${pdf.host}`;
+  $('pick-file').hidden = pdf.access !== 'file';
+}
+
+$('chapter').addEventListener('change', () => send('section', { index: Number($('chapter').value) }));
+$('prevChapter').addEventListener('click', () => send('section', { index: pdfSection - 1 }));
+$('nextChapter').addEventListener('click', () => send('section', { index: pdfSection + 1 }));
+$('allow').addEventListener('click', () => send('allow'));
+$('pdf-file').addEventListener('change', async () => {
+  const file = $('pdf-file').files[0];
+  $('pdf-file').value = '';
+  if (file) send('file', { data: await file.arrayBuffer() });
+});
+
+// A PDF keeps its place: where the reader has scrolled to.
+$('blocks').addEventListener(
+  'scroll',
+  () => {
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(() => port?.name === 'pdf' && send('view', { index: firstShown(), section: pdfSection }), 300);
+  },
+  { passive: true },
+);
+
+// Alt+Shift+R on a PDF tab: background.js asks here first.
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type !== 'pdfCommand' || port?.name !== 'pdf' || msg.tabId !== tabId) return;
+  send('togglePlay', { from: firstShown() });
+  sendResponse({ handled: true });
 });
 
 // ---------- text size ----------

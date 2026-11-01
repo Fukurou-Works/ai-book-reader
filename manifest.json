@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AI Book Reader",
   "version": "0.1.0",
-  "description": "Translates the article on any page (and O'Reilly and WeRead books) with AI and reads it aloud with Azure Speech.",
+  "description": "Translates the article on any page (and O'Reilly and WeRead books, and PDFs) with AI and reads it aloud with Azure Speech.",
   "permissions": ["storage", "scripting", "activeTab", "sidePanel"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {

@@ -20,6 +20,11 @@
           <button id="larger" type="button" title="Larger text">A+</button>
         </span>
       </div>
+      <div id="pdfbar" class="pdfbar" hidden>
+        <button id="prevChapter" type="button" title="Previous section">‹</button>
+        <select id="chapter" title="Section of the PDF"></select>
+        <button id="nextChapter" type="button" title="Next section">›</button>
+      </div>
     </header>
     <nav class="tabs" role="tablist">
       <button id="tab-guide" type="button" role="tab" data-tab="guide">Guide</button>
@@ -42,7 +47,17 @@
     <section id="text" class="pane" role="tabpanel">
       <main id="blocks"></main>
       <p id="empty" class="empty"></p>
+      <div id="pdf-access" class="pdf-access" hidden>
+        <button id="allow" type="button" class="primary"></button>
+        <label id="pick-file" class="file-button">
+          <input id="pdf-file" type="file" accept="application/pdf,.pdf" />
+          Choose the PDF file
+        </label>
+      </div>
     </section>
+    <script src="shared.js"></script>
+    <script src="pdf-text.js"></script>
+    <script src="sidepanel-pdf.js"></script>
     <script src="sidepanel.js"></script>
   </body>
 </html>

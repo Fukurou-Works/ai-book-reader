@@ -143,3 +143,13 @@ async function commandTab(tabId, type) {
 function siteScriptId(origin) {
   return `site:${origin}`;
 }
+
+// Chrome keeps a PDF's own address in the tab, so most end in .pdf.
+function isPdfUrl(url) {
+  try {
+    const u = new URL(url);
+    return /^(https?|file):$/.test(u.protocol) && /\.pdf$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}

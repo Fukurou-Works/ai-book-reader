@@ -26,8 +26,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'toggle-read' && tab?.id) commandTab(tab.id, 'togglePlay').catch(() => {});
+// A PDF is read by the side panel, not by a page script: the panel says
+// whether it took the command.
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'toggle-read' || !tab?.id) return;
+  const res = await chrome.runtime.sendMessage({ type: 'pdfCommand', tabId: tab.id }).catch(() => null);
+  if (!res?.handled) commandTab(tab.id, 'togglePlay').catch(() => {});
 });
 
 async function handle(msg) {
