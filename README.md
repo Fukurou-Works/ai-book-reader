@@ -1,6 +1,6 @@
 # AI Book Reader
 
-A Chrome extension that finds the main article on a web page (or the open chapter of a book on `learning.oreilly.com` or `weread.qq.com`), translates it with an AI model (Claude by default), shows each translation under its original paragraph, and reads the translation aloud with an Azure Speech voice. A page that is already in the target language is not translated: it is read aloud as it is.
+A Chrome extension that finds the main article on a web page (or the open chapter of a book on `learning.oreilly.com` or `weread.qq.com`, or a PDF), translates it with an AI model (Claude by default), shows each translation under its original paragraph, and reads the translation aloud with an Azure Speech voice. A page that is already in the target language is not translated: it is read aloud as it is.
 
 ## What you need
 
@@ -20,6 +20,8 @@ A Chrome extension that finds the main article on a web page (or the open chapte
 **O'Reilly books:** open a chapter. A small bar appears in the bottom-right corner.
 
 **WeRead (微信读书) books:** open a book in the web reader (reload the tab after installing or updating the extension). WeRead draws its pages as a picture, so the chapter's text is shown in Chrome's side panel: click **Side panel** on the bar. A small **▶** sits beside the first line of each paragraph on the book page: click it to read aloud from that paragraph. While reading, the paragraph being read is marked yellow on the book page too, and the book turns its pages to follow the voice (with "Scroll to follow the voice" on). Turning the pages yourself (to look back, even into the chapter before) stops the book from following until you turn back to the yellow mark, the voice reads on into the pages you are on, or you start reading somewhere else. At the end of a chapter, reading goes on into the next one, until a locked chapter or the end of the book. If you stop reading there before the book has turned to the next chapter, the side panel goes back to the chapter the book shows.
+
+**PDFs:** open the PDF in Chrome, click the AI Book Reader toolbar button, then **Read this PDF in the side panel**. The first time for each site, Chrome asks to let AI Book Reader read data on that site: the extension needs it to download the PDF (Chrome's PDF viewer doesn't let extensions read the file it shows). The side panel then shows the PDF's text one section at a time, see [PDFs in the side panel](#pdfs-in-the-side-panel). Once a site is allowed, opening the side panel on its PDFs is enough.
 
 **Other sites:** open an article and click **Translate this page** or **Read aloud** in the extension popup (or press **Alt+Shift+R**). The bar then appears on the page. To have the bar on every page of a site without the popup, tick **Always run on <site>** in the popup; Chrome asks for access to that site. Untick it to undo.
 
@@ -41,6 +43,19 @@ The side panel has two tabs:
 
 - **Text** (right): the article as described above.
 - **Guide** (left): a short summary, the main points in order, and the main people (when the article has any), written in your target language by the AI model when you open the tab. Click a main point to see its paragraph in the Text tab; **↻** makes them again. Below them, ask questions about the article: answers come from the article (the model says when it does not cover something), and numbers like **[12]** link to the paragraph they refer to. Each article or chapter keeps its own conversation while the panel is open. Both need an AI API key, even for a page that is not translated.
+
+## PDFs in the side panel
+
+Chrome shows a PDF in its own viewer, which extensions can't change, so a PDF is read in the side panel only. The extension downloads the PDF, takes its text with [PDF.js](https://mozilla.github.io/pdf.js/), and rebuilds the paragraphs and headings from where the text sits on each page.
+
+- **Permission.** If Chrome didn't ask for the site yet (the side panel was opened another way), the panel shows **Allow access to <site>**: click it.
+- **Sections.** The list under the buttons has the PDF's bookmarks (two levels), so a book is read chapter by chapter; **‹** and **›** go to the previous and next one. A PDF without bookmarks is split into 10-page sections. The panel opens at the first section with real text in it (past the cover and title pages).
+- **Translate**, **▶**, **❚❚**, **■**, the **▶** beside each paragraph, text size and the Guide tab work as for web pages. **▶** at the top starts from the first paragraph showing in the panel.
+- **Reading on.** At the end of a section, reading goes on into the next one, passing over sections without text, until the end of the PDF.
+- **Your place.** The section and paragraph you read or scrolled to last are remembered for the last 50 PDFs, so the PDF opens there next time. Translations are saved like web pages' (the last 30 sections and pages together).
+- **Shortcut.** **Alt+Shift+R** starts and pauses reading in the side panel too, once you have clicked something in the panel (Chrome lets the panel play sound only after a click in it).
+- **Files on your computer** (`file:///...`): turn on **Allow access to file URLs** for AI Book Reader in `chrome://extensions`, or click **Choose the PDF file** in the side panel and pick the same file.
+- **Left out:** running heads and page numbers (lines that repeat at the top or bottom of many pages), footnotes at the bottom of a page, footnote numbers in the text, small labels in figures, and turned text (like a stamp up the margin).
 
 ## Choosing the sections to translate
 
@@ -68,6 +83,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 5. **Display.** Each translation is added inside its block, under the original text and before any nested list. Sites that redraw the article (O'Reilly does) get the translations back within a second without new requests.
 6. **Reading aloud.** Each block's translation (or its original text, for a page already in the target language) is sent to Azure Speech, two blocks ahead of the one playing, and played with Web Audio, so the page's media rules don't get in the way. Reading stops at the end of the article.
 7. **Cache.** Translations for the last 30 pages (per language and model) are saved, so opening a page again costs nothing.
+8. **PDFs.** `sidepanel-pdf.js` downloads the PDF (the side panel needs the site's permission, asked for by the popup or the panel's **Allow access** button, unless the site allows any page to fetch the file), and opens it with PDF.js. The outline's entries (two levels deep, by page and position on the page, an inner entry winning over an outer one at the same place) become the sections. `pdf-text.js` turns a section's pages into blocks: the text runs PDF.js gives are joined into lines by their baselines; small raised numbers and symbols (footnote marks) are dropped; the body font size is the size most text is in; lines that top or end at least 30% of the pages around (digits ignored) and lone page numbers are dropped, and so is smaller text below the last line of body text (footnotes). A new paragraph starts at a heading (text over 1.2 times the body size), after a gap over 1.4 lines, at a line indented from where at least two other lines of its column start, and where an indented passage ends. At a page or column break only an indent, or a short line ending a sentence before it, starts one. A hyphen at a line end is kept (it can't be told from a hyphenated word), Chinese and Japanese lines join without a space, and paragraphs over 1500 characters are split between sentences. Translation, reading and the cache then work as for web pages, in the side panel itself; the sound plays there.
 
 ## Settings
 
@@ -91,9 +107,12 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `weread-capture.js` | Runs on WeRead from page start and keeps the chapter HTML WeRead briefly decrypts, and the character positions from `weread-canvas.js`, for `reader.js` |
 | `weread-canvas.js` | Runs in WeRead's own JavaScript world and records where each character is drawn on the page canvases |
 | `reader.css` | Translation, highlight and bar styles, the off-screen WeRead text, and the marks and **▶** buttons over WeRead pages |
-| `sidepanel.*` | Side panel: connects to the active tab's page script, shows its blocks, translations and reading state (Text tab), the main points, people and questions about the article (Guide tab), and plays the sound of reading started there |
+| `sidepanel.*` | Side panel: connects to the active tab's page script (or, for a PDF, to `sidepanel-pdf.js`), shows its blocks, translations and reading state (Text tab), the main points, people and questions about the article (Guide tab), the PDF's sections, and plays the sound of reading started there |
+| `sidepanel-pdf.js` | PDFs: download (with the site permission or a chosen file), translation queue, reading aloud and going on into the next section, saved place, all in the side panel |
+| `pdf-text.js` | PDFs: sections from the outline, and paragraphs and headings from the text on the pages |
+| `lib/pdfjs/` | [PDF.js](https://github.com/mozilla/pdf.js) 6.4.299 (Apache 2.0): `pdf.min.mjs`, its worker, and the character maps for Chinese, Japanese and Korean PDFs. Copied from the `pdfjs-dist` package; update by copying the same files from a newer one |
 | `background.js` | Service worker: AI calls (translation with retries and batch splitting; the Guide's main points and answers, with the article as a cached system prompt), language detection, Azure Speech synthesis and voice list |
-| `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection |
+| `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection, PDF addresses |
 | `popup.*`, `options.*`, `ui.css` | Toolbar popup and settings page |
 | `icons/` | `icon.svg` and the PNG sizes made from it |
 
@@ -108,4 +127,5 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 - The language check is per page, not per paragraph: a Chinese page with a few English quotes counts as Chinese.
 - O'Reilly changes its reader from time to time. If the bar doesn't appear there, the chapter body selector in `reader.js` (`SITE_ROOTS`) needs updating.
 - Chrome's own pages and the Chrome Web Store can't be used.
+- PDFs: a scanned PDF (pictures of pages, no text) has nothing to read; the panel says so for each section without text. Two-column papers mostly read in order, but footnotes in a column, figure text and tables come out where they sit in the PDF, and equations are read as text. A PDF behind a sign-in downloads only if the site accepts the browser's cookies for it. The PDF in Chrome's viewer is not marked or scrolled; only the side panel follows the voice. The side panel finds a PDF by its address ending in `.pdf`; for other PDF addresses, open the popup on the tab first. Password-protected PDFs can't be read.
 - Keys are stored in this browser's extension storage, unencrypted.
