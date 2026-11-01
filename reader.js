@@ -362,6 +362,7 @@ function startBatch(from) {
   }
   const job = send('translate', {
     texts,
+    book: bookKey(),
     title: bookTitle(),
     chapter: units.find((u) => /^H\d$/.test(u.el.tagName))?.text || '',
     before: units.slice(Math.max(0, from - 3), from).map((u) => u.text),
@@ -401,6 +402,15 @@ async function ensureTranslated(text) {
 function bookTitle() {
   if (pane?.title) return pane.title;
   return document.querySelector('meta[property="og:book:title"], meta[property="og:title"]')?.content || document.title;
+}
+
+// Names are translated the same way across a book (a WeRead or O'Reilly
+// book), or else across the page.
+function bookKey() {
+  if (weread) return `weread:${bookTitle()}`;
+  const book = location.pathname.match(/^\/library\/view\/[^/]+\/[^/]+\//);
+  if (location.hostname === 'learning.oreilly.com' && book) return `${location.origin}${book[0]}`;
+  return location.href.replace(/#.*/, '');
 }
 
 function firstVisible() {
@@ -643,7 +653,8 @@ function toBase64(buffer) {
 // ---------- cache ----------
 
 function cacheKey(key) {
-  return `read2:${key}:${settings.targetLang}:${settings.provider}:${settings.model}`;
+  // read3: translations that keep a book's names the same.
+  return `read3:${key}:${settings.targetLang}:${settings.provider}:${settings.model}`;
 }
 
 async function loadCache(key) {
@@ -1021,7 +1032,7 @@ function updateSide() {
   }));
   const content = JSON.stringify({ key: chapter?.key, blocks });
   const s = state();
-  const msg = { type: 'state', state: { ...s, status: statusText(s), title: bookTitle() } };
+  const msg = { type: 'state', state: { ...s, status: statusText(s), title: bookTitle(), book: bookKey() } };
   if (content !== sideSent) msg.blocks = blocks;
   sideSent = content;
   for (const port of sidePorts) port.postMessage(msg);

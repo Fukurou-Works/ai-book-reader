@@ -271,6 +271,7 @@ const PdfReader = (() => {
       }
       const job = send('translate', {
         texts,
+        book: url,
         title: pdf.title,
         chapter: pdf.sections[section.k].title,
         before: units.slice(Math.max(0, from - 3), from).map((u) => u.text),
@@ -405,7 +406,7 @@ const PdfReader = (() => {
     // ---------- saved translations and place ----------
 
     function cacheKey(k) {
-      return `read2:pdf:${url}#${k}:${settings.targetLang}:${settings.provider}:${settings.model}`;
+      return `read3:pdf:${url}#${k}:${settings.targetLang}:${settings.provider}:${settings.model}`;
     }
 
     async function loadCache(k) {
@@ -505,7 +506,7 @@ const PdfReader = (() => {
       const content = JSON.stringify({ k: section?.k, blocks });
       const msg = {
         type: 'state',
-        state: { ...s, status: statusText(s), title: pdf?.title || fileName(url) },
+        state: { ...s, status: statusText(s), title: pdf?.title || fileName(url), book: url },
         pdf: {
           sections: pdf ? pdf.sections.map(({ title, level }) => ({ title, level })) : [],
           section: section ? section.k : -1,
