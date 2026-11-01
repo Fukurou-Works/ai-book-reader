@@ -18,11 +18,48 @@ async function init() {
   $('followVoice').checked = settings.followVoice;
   $('speechRate').value = settings.speechRate;
   voiceByLang = { ...settings.voiceByLang };
+  for (const f of PANEL_FONTS) $('panelFont').add(new Option(f.name, f.id));
+  $('panelFont').add(new Option('Other (type its name)', 'other'));
+  $('panelFont').value = settings.panelFont;
+  // A font no longer in the list.
+  if ($('panelFont').selectedIndex < 0) $('panelFont').value = 'default';
+  $('panelFontName').value = settings.panelFontName;
+  showFont();
   updateModelList();
   updateRanges();
   renderVoices();
   settings.siteRules.forEach((rule) => addRule(rule));
   openSiteFromHash();
+  // The side panel's "Other font..." opens options.html#font.
+  if (location.hash === '#font') {
+    $('fontSection').scrollIntoView({ block: 'start' });
+    $('panelFont').value = 'other';
+    showFont();
+    $('panelFontName').focus();
+  }
+}
+
+// ---------- side panel font ----------
+
+$('panelFont').addEventListener('change', showFont);
+$('panelFontName').addEventListener('input', showFont);
+
+let fontSeq = 0;
+
+async function showFont() {
+  const seq = ++fontSeq;
+  const other = $('panelFont').value === 'other';
+  $('panelFontNameRow').hidden = !other;
+  const { stack, installed } = await panelFontInfo({ panelFont: $('panelFont').value, panelFontName: $('panelFontName').value });
+  if (seq !== fontSeq) return;
+  $('fontPreview').style.fontFamily = stack ? `${stack}, system-ui, sans-serif` : '';
+  const preset = PANEL_FONTS.find((f) => f.id === $('panelFont').value);
+  const name = other ? $('panelFontName').value.trim() : preset?.name;
+  const size = 'The text size is changed with A− and A+ in the side panel.';
+  if (other && !name) $('fontHint').textContent = 'Type the font\'s name as Windows (or macOS) lists it, for example 仓耳今楷04 W03.';
+  else if (!installed) $('fontHint').textContent = `${name} is not installed on this computer, so the side panel uses the default font. Install it (a font that only another site uses, like WeRead's, is not installed), then reopen the side panel.`;
+  else if (preset?.family) $('fontHint').textContent = `${preset.family} comes in weights from W01, the thinnest, to W05, the boldest. ${size}`;
+  else $('fontHint').textContent = size;
 }
 
 // ---------- site rules ----------
@@ -184,6 +221,8 @@ function readForm() {
     voiceByLang: { ...voiceByLang },
     speechRate: Number($('speechRate').value),
     followVoice: $('followVoice').checked,
+    panelFont: $('panelFont').value,
+    panelFontName: $('panelFontName').value.trim(),
   };
 }
 

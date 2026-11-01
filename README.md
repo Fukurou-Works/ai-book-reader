@@ -37,7 +37,7 @@ The extension popup has the same buttons, plus the language and the reading spee
 
 ## Side panel
 
-**Side panel** on the bar, or **Open side panel** in the popup, opens Chrome's side panel next to the page. It shows the article (or WeRead chapter) as the extension found it: every block with its translation under it, the block being read highlighted and kept in view. Hover a block and click its **▶** to read from there; the panel also has play/pause, stop and Translate, and **A−** / **A+** to change the text size in both tabs (kept for next time). It follows the tab you are on. Reading started from the side panel plays its sound there (Chrome only lets a page play sound after a click in that page), so closing the panel stops it.
+**Side panel** on the bar, or **Open side panel** in the popup, opens Chrome's side panel next to the page. It shows the article (or WeRead chapter) as the extension found it: every block with its translation under it, the block being read highlighted and kept in view. Hover a block and click its **▶** to read from there; the panel also has play/pause, stop and Translate, **A−** / **A+** to change the text size in both tabs (kept for next time), and a font list. The list has fonts often used for Chinese text (思源宋体, 思源黑体, 微软雅黑, 宋体, 楷体, 仿宋, 霞鹜文楷, 仓耳今楷04 and 05); those not installed on this computer are marked "(not installed)" and can't be chosen. 仓耳今楷 comes in five weights, W01 (the thinnest) to W05 (the boldest), each its own file; the list shows each weight that is installed. **Other font...** opens the settings, where any installed font can be named. A font must be installed on the computer: a font that a site like WeRead downloads for its own pages is not. It follows the tab you are on. Reading started from the side panel plays its sound there (Chrome only lets a page play sound after a click in that page), so closing the panel stops it.
 
 The side panel has two tabs:
 
@@ -97,6 +97,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | Reading speed (also in popup) | 1.0x | 0.5x to 2.0x |
 | Scroll to follow the voice | on | Keeps the paragraph being read in view |
 | Site rules | none | Sections to translate or leave out per site or page, see above |
+| Side panel font (also in the side panel) | Default | A listed font (仓耳今楷 by weight, W01 the thinnest to W05 the boldest), or "Other" with the font's name as Windows or macOS lists it (like `仓耳今楷04 W03`). Only the article text and the Guide tab change; the buttons keep the system font. A preview shows the font, and the page says when it isn't installed |
 
 ## Files
 
@@ -112,7 +113,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `pdf-text.js` | PDFs: sections from the outline, and paragraphs and headings from the text on the pages |
 | `lib/pdfjs/` | [PDF.js](https://github.com/mozilla/pdf.js) 6.4.299 (Apache 2.0): `pdf.min.mjs`, its worker, and the character maps for Chinese, Japanese and Korean PDFs. Copied from the `pdfjs-dist` package; update by copying the same files from a newer one |
 | `background.js` | Service worker: AI calls (translation with retries and batch splitting; the Guide's main points and answers, with the article as a cached system prompt), language detection, Azure Speech synthesis and voice list |
-| `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection, PDF addresses |
+| `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection, PDF addresses, side panel fonts (and whether one is installed, by comparing text widths drawn with and without it, or for a font loaded by its full name, whether it loads). 仓耳今楷's five weight files share one family name and all claim the normal weight, so by family name Chrome picks the boldest; each weight is loaded by its full name (`local()` in a `FontFace`) instead |
 | `popup.*`, `options.*`, `ui.css` | Toolbar popup and settings page |
 | `icons/` | `icon.svg` and the PNG sizes made from it |
 
