@@ -17,6 +17,7 @@ let source = null;
 let blocks = []; // the article's blocks, as last sent
 let articleKey = ''; // the article's text, hashed; '' when there is none
 let articleTitle = '';
+let articleBook = ''; // the book (or page) whose names the translation keeps the same
 const guides = new Map(); // articleKey -> { status: 'loading' | 'done' | 'error', guide, error }
 const chats = new Map(); // articleKey -> [{ role: 'user' | 'assistant' | 'error', content, failed }]
 let asking = ''; // articleKey of the question waiting for its answer
@@ -71,6 +72,7 @@ function onMessage(msg) {
   if (msg.type === 'audioStop') return stopClip();
   const { state } = msg;
   articleTitle = state.title || '';
+  articleBook = state.book || '';
   renderPdf(msg.pdf);
   if (msg.blocks) renderBlocks(msg.blocks);
   if (msg.scrollTo >= 0) showBlock(msg.scrollTo);
@@ -412,7 +414,7 @@ async function makeGuide(fresh) {
 }
 
 function article() {
-  return { title: articleTitle, blocks: blocks.map((b) => ({ text: b.text, heading: !!b.heading })) };
+  return { title: articleTitle, book: articleBook, blocks: blocks.map((b) => ({ text: b.text, heading: !!b.heading })) };
 }
 
 async function request(msg) {
