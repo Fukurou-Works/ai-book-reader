@@ -78,6 +78,49 @@ header {
   padding: 2px 10px;
 }
 
+#exportBook {
+  white-space: nowrap;
+}
+
+/* The whole book's translation, as a text file: what it will do, progress. */
+.export {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.export[hidden],
+.export [hidden] {
+  display: none;
+}
+
+.export p {
+  margin: 0 0 8px;
+}
+
+.export p.error {
+  color: var(--error);
+}
+
+.export progress {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.export-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.export-buttons button {
+  margin: 0;
+  padding: 3px 10px;
+}
+
 .status {
   color: var(--muted);
   font-size: 12px;

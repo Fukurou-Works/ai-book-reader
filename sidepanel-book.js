@@ -3,7 +3,8 @@
 // its own way, so the side panel reads the file itself: it downloads it,
 // takes its text (PDF.js and pdf-text.js for a PDF, epub.js for an EPUB), and
 // does here what reader.js does on a web page: translates the open section
-// block by block, reads it aloud, and goes on into the next section.
+// block by block, reads it aloud, and goes on into the next section. It also
+// translates the whole book into a text file (createExport).
 // sidepanel.js talks to it as it talks to reader.js, through an object that
 // works like a port (BookReader.open).
 
@@ -18,15 +19,21 @@ const BookReader = (() => {
   const MAX_PLACES = 50; // books whose reading place is remembered
   const KEEP_DOCS = 2; // books kept open, so going back to a tab is quick
   const FIRST_TEXT_SEARCH = 12; // sections looked at for where the text starts
+  const MAX_BOOKS = 5; // books whose whole translation is kept (made for a download)
   // Changing these needs new translations; changing these others, new clips.
   const RESET_KEYS = ['provider', 'baseUrl', 'apiKey', 'model', 'targetLang'];
   const REVOICE_KEYS = ['speechRate', 'voiceByLang', 'azureRegion', 'azureKey', 'azureEndpoint'];
+  // Changing these makes a whole book's translation another one.
+  const BOOK_KEYS = ['provider', 'model', 'targetLang'];
 
   // url -> { job: Promise<book>, status, watchers }: a download goes on when
   // the tab is left, and the next look at the tab waits for it. A book is
   // { kind: 'pdf' | 'epub', title, sections: [{ title, level }],
   // blocks(k): Promise<[{ text, heading }]>, destroy() }.
   const docs = new Map();
+  // url -> the text file of the book's whole translation being made, see
+  // createExport. It goes on when the tab is left, while the panel is open.
+  const wholeBooks = new Map();
   let pdfjs = null;
 
   // The address of the PDF or EPUB the tab shows, or ''. Chrome keeps a
@@ -95,6 +102,19 @@ const BookReader = (() => {
     let source = null;
     const clips = new Map(); // text -> Promise<ArrayBuffer> (MP3)
     let sent = '';
+    // The book's whole translation, being made for a text file: it shares
+    // translations with the open section both ways.
+    let whole = null;
+    const watcher = {
+      update: () => update(),
+      known: (k) => (section?.k === k && !section.sameLang ? memory : null),
+      translated(k, pairs) {
+        if (section?.k !== k || section.sameLang) return;
+        for (const [text, tr] of pairs) if (!memory.has(text)) memory.set(text, tr);
+        update();
+      },
+    };
+    watchWhole(wholeBooks.get(url) || null);
 
     const onStorage = (changes, area) => {
       if (area !== 'local' || !settings) return;
@@ -124,6 +144,7 @@ const BookReader = (() => {
       if (saveTimer) saveCache();
       if (placeTimer) savePlace();
       gen++;
+      whole?.unwatch(watcher);
       chrome.storage.onChanged.removeListener(onStorage);
       chrome.permissions.onAdded.removeListener(onGranted);
       audioCtx?.close();
@@ -417,12 +438,15 @@ const BookReader = (() => {
     // ---------- saved translations and place ----------
 
     function cacheKey(k) {
-      return `read3:${book.kind}:${url}#${k}:${settings.targetLang}:${settings.provider}:${settings.model}`;
+      return sectionKey(book.kind, url, k, settings);
     }
 
+    // Saved while reading, or with the book's whole translation.
     async function loadCache(k) {
       const key = cacheKey(k);
-      return (await chrome.storage.local.get(key))[key] || {};
+      const part = bookPartKey(bookId(book.kind, url, settings), k);
+      const got = await chrome.storage.local.get([key, part]);
+      return { ...got[part], ...got[key] };
     }
 
     function saveSoon() {
@@ -482,6 +506,26 @@ const BookReader = (() => {
         chrome.permissions.request({ origins: [`${origin}/*`] }).then((granted) => granted && load(), () => {});
       }
       if (msg.type === 'file' && msg.data) load(new Uint8Array(msg.data));
+      if (msg.type === 'export' && book) exportBook(msg.action);
+    }
+
+    // ---------- the whole translation, as a text file ----------
+
+    function watchWhole(job) {
+      whole?.unwatch(watcher);
+      whole = job;
+      job?.watch(watcher);
+    }
+
+    // action: 'start' (the ⤓ TXT button), or one of the buttons it shows.
+    function exportBook(action) {
+      if (action !== 'start') return whole?.act(action);
+      if (whole && !whole.closed && whole.view().phase !== 'done') return;
+      whole?.act('close');
+      const job = createExport(url, book, { ...settings });
+      wholeBooks.set(url, job);
+      watchWhole(job);
+      update();
     }
 
     function state() {
@@ -525,6 +569,7 @@ const BookReader = (() => {
           message: s.found ? '' : accessMessage() || message,
           access,
           host: origin && new URL(origin).host,
+          export: whole && !whole.closed ? whole.view() : null,
         },
       };
       if (content !== sent) {
@@ -547,6 +592,353 @@ const BookReader = (() => {
     return { receive, close };
   }
 
+  // ---------- saved translations ----------
+
+  // A section's translations as reading saves them (shared with the web pages:
+  // the last CACHE_CHAPTERS sections and pages)...
+  function sectionKey(kind, url, k, s) {
+    return `read3:${kind}:${url}#${k}:${s.targetLang}:${s.provider}:${s.model}`;
+  }
+
+  // ...and as a book's whole translation keeps them, section by section, for
+  // the last MAX_BOOKS books (bookIndex).
+  function bookId(kind, url, s) {
+    return `${kind}:${s.targetLang}:${s.provider}:${s.model}:${url}`;
+  }
+
+  function bookPartKey(id, k) {
+    return `book3:${k}:${id}`;
+  }
+
+  // ---------- the whole translation, as a text file ----------
+
+  // Translates every section not translated yet, in order (so a name is
+  // translated as where it first comes), a few batches at a time, and keeps
+  // each section's translations as they come: a stopped job resumes where it
+  // stopped, and reading the book later costs nothing. Then saves the whole
+  // translation as a text file. It asks first, with the size, before using the
+  // AI key. Watchers are the panel's engines for the book:
+  // { update(), known(k), translated(k, pairs) }.
+  function createExport(url, book, settings) {
+    const id = bookId(book.kind, url, settings);
+    const watchers = new Set();
+    const buttons = {
+      counting: ['cancel'],
+      confirm: ['go', 'cancel'],
+      running: ['stop'],
+      stopped: ['resume', 'partial', 'close'],
+      error: ['resume', 'partial', 'close'],
+      done: ['close'],
+    };
+    let phase = 'counting';
+    let note = '';
+    let parts = []; // per section: { blocks, same (already in the target language), tr: Map(original -> translation) }
+    let total = 0; // characters in the book
+    let left = 0; // characters not translated yet
+    let todo = 0; // characters to translate when the run started
+    let stopping = false;
+    let stale = false; // the language or model changed
+    let kept = false; // in bookIndex, so its saved parts go when it drops out
+    let failed = '';
+    let closed = false;
+    let shown = 0;
+    const dirty = new Set(); // sections with translations not saved yet
+    let saveTimer = 0;
+
+    const onStorage = (changes, area) => {
+      if (area !== 'local' || !BOOK_KEYS.some((k) => k in changes)) return;
+      stale = true;
+      if (phase === 'running') stopping = true;
+      else close();
+    };
+    chrome.storage.onChanged.addListener(onStorage);
+    count();
+
+    const job = {
+      watch: (w) => watchers.add(w),
+      unwatch: (w) => watchers.delete(w),
+      view,
+      act,
+      // Still reading the book's text.
+      busy: () => phase === 'counting' && !closed,
+      get closed() {
+        return closed;
+      },
+    };
+    return job;
+
+    function emit() {
+      for (const w of watchers) w.update();
+    }
+
+    function known(k) {
+      const tr = parts[k].tr;
+      for (const w of watchers) for (const [text, t] of w.known(k) || []) if (!tr.has(text)) tr.set(text, t);
+    }
+
+    // Each section's text, what is translated already, and the size.
+    async function count() {
+      const n = book.sections.length;
+      const blocks = [];
+      for (let k = 0; k < n; k++) {
+        if (closed) return;
+        if (Date.now() - shown > 150) {
+          shown = Date.now();
+          note = `Reading the book's text... ${k + 1} of ${n} sections`;
+          emit();
+        }
+        blocks.push(await book.blocks(k).catch(() => []));
+      }
+      const keys = blocks.flatMap((_, k) => [sectionKey(book.kind, url, k, settings), bookPartKey(id, k)]);
+      const saved = await chrome.storage.local.get(keys);
+      const list = [];
+      for (let k = 0; k < n; k++) {
+        const tr = new Map(Object.entries({ ...saved[bookPartKey(id, k)], ...saved[sectionKey(book.kind, url, k, settings)] }));
+        list.push({ blocks: blocks[k], same: await sameLanguage(blocks[k]), tr });
+      }
+      if (closed) return;
+      parts = list;
+      parts.forEach((p, k) => {
+        known(k);
+        // Translated while reading: kept with the book too.
+        if (p.tr.size > Object.keys(saved[bookPartKey(id, k)] || {}).length) dirty.add(k);
+      });
+      measure();
+      if (!left) return finish();
+      phase = 'confirm';
+      note =
+        `The book has ${number(total)} characters in ${n} sections, and ${number(left)} are not translated yet. ` +
+        `Translating them uses your AI key (${settings.model}) and can take a while. Keep the side panel open; you can stop and resume later.`;
+      emit();
+    }
+
+    // A section already in the target language goes into the file as it is.
+    async function sameLanguage(blocks) {
+      const sample = blocks.map((b) => b.text).join('\n').slice(0, 4000);
+      if (sample.replace(/\s/g, '').length < 100) return false;
+      const lang = await send('detect', { text: sample }).catch(() => '');
+      return isTargetLanguage(lang, settings.targetLang);
+    }
+
+    function measure() {
+      total = 0;
+      left = 0;
+      for (const p of parts) {
+        const seen = new Set();
+        for (const { text } of p.blocks) {
+          total += text.length;
+          if (p.same || p.tr.has(text) || seen.has(text)) continue;
+          seen.add(text);
+          left += text.length;
+        }
+      }
+    }
+
+    async function run() {
+      const now = await getSettings();
+      if (closed || phase === 'running') return;
+      if (!now.apiKey) {
+        phase = 'error';
+        note = 'Add your AI key in the extension settings first.';
+        return emit();
+      }
+      phase = 'running';
+      stopping = false;
+      failed = '';
+      parts.forEach((_, k) => known(k));
+      measure();
+      todo = left;
+      note = 'Translating the book...';
+      emit();
+      await keepBook().catch(() => {});
+      const batches = plan();
+      let next = 0;
+      let active = 0;
+      await new Promise((resolve) => {
+        const launch = () => {
+          while (active < MAX_BATCHES && next < batches.length && !stopping && !failed) {
+            active++;
+            translate(batches[next++]).finally(() => {
+              active--;
+              launch();
+            });
+          }
+          if (!active) resolve();
+        };
+        launch();
+      });
+      await flush();
+      if (closed) return;
+      if (stale) {
+        phase = 'error';
+        note = 'The target language or AI model changed, so this stopped. Click ⤓ TXT to start again.';
+        buttons.error = ['close'];
+      } else if (failed) {
+        phase = 'error';
+        note = `Stopped at ${percent()}%: ${failed}`;
+      } else if (stopping) {
+        phase = 'stopped';
+        note = `Stopped at ${percent()}%. The translations so far are kept: Resume goes on from here.`;
+      } else return finish();
+      emit();
+    }
+
+    // Batches of untranslated blocks in a row, as the open section makes them.
+    function plan() {
+      const out = [];
+      parts.forEach((p, k) => {
+        if (p.same) return;
+        const units = p.blocks;
+        const queued = new Set();
+        let batch = null;
+        for (let i = 0; i < units.length; i++) {
+          const text = units[i].text;
+          if (p.tr.has(text) || (queued.has(text) && !batch?.texts.includes(text))) {
+            batch = null;
+            continue;
+          }
+          if (batch && (batch.texts.length >= BATCH_COUNT || batch.chars + text.length > BATCH_CHARS)) batch = null;
+          if (!batch) {
+            batch = { k, from: i, last: i, texts: [], chars: 0 };
+            out.push(batch);
+          }
+          if (!batch.texts.includes(text)) batch.texts.push(text);
+          queued.add(text);
+          batch.chars += text.length;
+          batch.last = i;
+        }
+      });
+      for (const b of out) {
+        const units = parts[b.k].blocks;
+        b.before = units.slice(Math.max(0, b.from - 3), b.from).map((u) => u.text);
+        b.after = units.slice(b.last + 1, b.last + 3).map((u) => u.text);
+      }
+      return out;
+    }
+
+    async function translate(b) {
+      const p = parts[b.k];
+      // The open section may have translated some meanwhile.
+      known(b.k);
+      const texts = b.texts.filter((text) => !p.tr.has(text));
+      if (!texts.length) return;
+      try {
+        const out = await send('translate', {
+          texts,
+          book: url,
+          title: book.title,
+          chapter: book.sections[b.k].title,
+          before: b.before,
+          after: b.after,
+        });
+        if (closed || stale) return;
+        const pairs = texts.map((text, n) => [text, out[n]]);
+        for (const [text, tr] of pairs) p.tr.set(text, tr);
+        dirty.add(b.k);
+        saveSoon();
+        for (const w of watchers) w.translated(b.k, pairs);
+        measure();
+        if (!stopping) note = `Translating the book... ${percent()}% (at "${book.sections[b.k].title}")`;
+        emit();
+      } catch (err) {
+        failed ||= err.message;
+      }
+    }
+
+    function percent() {
+      return todo ? Math.floor((100 * (todo - left)) / todo) : 100;
+    }
+
+    function saveSoon() {
+      if (!saveTimer) saveTimer = setTimeout(flush, 3000);
+    }
+
+    async function flush() {
+      clearTimeout(saveTimer);
+      saveTimer = 0;
+      if (!dirty.size || !kept) return;
+      const items = {};
+      for (const k of dirty) items[bookPartKey(id, k)] = Object.fromEntries(parts[k].tr);
+      dirty.clear();
+      await chrome.storage.local.set(items).catch((err) => {
+        failed ||= `Could not save the translations: ${err.message}`;
+      });
+    }
+
+    // The last MAX_BOOKS books keep their whole translation.
+    async function keepBook() {
+      const { bookIndex = [] } = await chrome.storage.local.get('bookIndex');
+      const index = [{ id, n: parts.length }, ...bookIndex.filter((b) => b.id !== id)];
+      const drop = index.splice(MAX_BOOKS);
+      await chrome.storage.local.set({ bookIndex: index });
+      kept = true;
+      const keys = drop.flatMap((b) => Array.from({ length: b.n }, (_, k) => bookPartKey(b.id, k)));
+      if (keys.length) await chrome.storage.local.remove(keys);
+    }
+
+    async function finish() {
+      const name = save(false);
+      phase = 'done';
+      note = `Downloaded "${name}".`;
+      emit();
+      await keepBook().catch(() => {});
+      await flush();
+    }
+
+    // The translation, paragraph by paragraph, with a blank line between
+    // paragraphs and two between sections. A paragraph not translated yet (in
+    // a partial file) is in the original language. The byte order mark lets
+    // Windows and phone apps see it is UTF-8.
+    function save(partial) {
+      const text = [book.title];
+      for (const p of parts) {
+        const paras = p.blocks
+          .map((b) => (p.same ? b.text : p.tr.get(b.text) ?? b.text))
+          .map((t) => t.replace(/`([^`]+)`/g, '$1').trim())
+          .filter(Boolean);
+        if (paras.length) text.push(paras.join('\n\n'));
+      }
+      const name = fileSafe(`${book.title} (${settings.targetLang}${partial ? ', unfinished' : ''})`) + '.txt';
+      const blob = new Blob([String.fromCharCode(0xfeff), text.join('\n\n\n'), '\n'], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      return name;
+    }
+
+    function act(action) {
+      if (closed) return;
+      const stopped = phase === 'stopped' || phase === 'error';
+      if ((action === 'go' && phase === 'confirm') || (action === 'resume' && stopped && !stale)) run();
+      if (action === 'stop' && phase === 'running' && !stopping) {
+        stopping = true;
+        note = 'Stopping when the translations on their way are back...';
+        emit();
+      }
+      if (action === 'partial' && stopped && parts.length) {
+        const name = save(true);
+        note = `Downloaded "${name}". Paragraphs not translated yet are in the original language.`;
+        emit();
+      }
+      if ((action === 'close' || action === 'cancel') && phase !== 'running') close();
+    }
+
+    function view() {
+      const progress = phase === 'running' ? (todo ? (todo - left) / todo : 1) : -1;
+      return { phase, text: note, progress, buttons: buttons[phase] };
+    }
+
+    function close() {
+      closed = true;
+      chrome.storage.onChanged.removeListener(onStorage);
+      if (wholeBooks.get(url) === job) wholeBooks.delete(url);
+      flush();
+      emit();
+    }
+  }
+
   // ---------- opening a book ----------
 
   function loadDoc(url, data, label, tabId) {
@@ -566,7 +958,9 @@ const BookReader = (() => {
     docs.delete(url);
     docs.set(url, entry);
     while (docs.size > KEEP_DOCS) {
-      const [oldest] = docs.keys();
+      // Not one whose text is being read for its text file.
+      const oldest = [...docs.keys()].find((u) => !wholeBooks.get(u)?.busy());
+      if (!oldest) break;
       docs.get(oldest).job.then((b) => b.destroy(), () => {});
       docs.delete(oldest);
     }
@@ -732,6 +1126,15 @@ const BookReader = (() => {
 
   function mb(bytes) {
     return `${(bytes / 1048576).toFixed(1)} MB`;
+  }
+
+  function number(n) {
+    return n.toLocaleString('en-US');
+  }
+
+  // Characters Windows doesn't allow in file names.
+  function fileSafe(name) {
+    return name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150) || 'Book';
   }
 
   async function send(type, payload) {
