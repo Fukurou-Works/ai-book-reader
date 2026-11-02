@@ -25,6 +25,19 @@
         <button id="prevChapter" type="button" title="Previous section">‹</button>
         <select id="chapter" title="Chapter or section"></select>
         <button id="nextChapter" type="button" title="Next section">›</button>
+        <button id="exportBook" type="button" title="Download the whole book's translation as a text file">⤓ TXT</button>
+      </div>
+      <div id="export" class="export" hidden>
+        <p id="export-text"></p>
+        <progress id="export-progress" max="1" hidden></progress>
+        <div class="export-buttons">
+          <button id="export-go" type="button" class="primary">Translate and download</button>
+          <button id="export-resume" type="button" class="primary">Resume</button>
+          <button id="export-stop" type="button">Stop</button>
+          <button id="export-partial" type="button">Download so far</button>
+          <button id="export-cancel" type="button">Cancel</button>
+          <button id="export-close" type="button">Close</button>
+        </div>
       </div>
     </header>
     <nav class="tabs" role="tablist">
