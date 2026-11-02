@@ -240,3 +240,41 @@ function isPdfUrl(url) {
     return false;
   }
 }
+
+// ---------- EPUBs ----------
+
+// The EPUB a page shows: the book of an EPUB reader (Bibi keeps it in
+// B.Path), or an .epub file the page downloaded. Runs in the page's own
+// world, in each frame.
+function epubInPage() {
+  const isEpub = (u) => {
+    try {
+      return /\.epub$/i.test(new URL(u, location.href).pathname);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const bibi = window.B?.Path;
+    if (typeof bibi === 'string' && isEpub(bibi)) return new URL(bibi, location.href).href;
+  } catch {}
+  return performance.getEntriesByType('resource').map((e) => e.name).find(isEpub) || '';
+}
+
+// Needs the tab's site to be allowed (or the popup's click).
+async function findEpub(tabId) {
+  const results = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: epubInPage });
+  return results.map((r) => r.result).find(Boolean) || '';
+}
+
+// So the side panel knows which EPUB a tab shows (the last 20 tabs).
+async function noteEpubTab(tab, url) {
+  const { epubTabs = {} } = await chrome.storage.session.get('epubTabs');
+  delete epubTabs[tab.id];
+  const recent = Object.entries(epubTabs).slice(-19);
+  await chrome.storage.session.set({ epubTabs: Object.fromEntries([...recent, [tab.id, { page: withoutHash(tab.url), url }]]) });
+}
+
+function withoutHash(url) {
+  return url.replace(/#.*/, '');
+}

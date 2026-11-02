@@ -4,7 +4,7 @@ let tabId = null;
 let windowId = null;
 let origin = null;
 let state = null;
-let pdfOrigin = ''; // the site a PDF is downloaded from
+let bookOrigin = ''; // the site a PDF or EPUB is downloaded from
 
 init();
 
@@ -25,7 +25,9 @@ async function init() {
     setStatus('Add your AI key and Azure Speech key in Settings first.', true);
     return;
   }
-  if (await detectPdf(tab)) return showPdf(tab);
+  if (await detectPdf(tab)) return showBook('PDF', tab.url);
+  const epub = await detectEpub(tab);
+  if (epub) return showBook('EPUB', epub);
   const url = new URL(tab?.url || 'about:blank');
   if (!/^https?:$/.test(url.protocol) || url.hostname === 'chromewebstore.google.com') {
     disable();
@@ -55,12 +57,12 @@ async function refresh() {
 $('translate').addEventListener('click', () => command('toggleTranslate'));
 
 // Shows the page's text, translations and reading controls beside the page.
-// Opened straight from the click: Chrome allows it only during one. A PDF is
-// downloaded from its site, which needs the site's permission, also asked
-// for only from a click.
+// Opened straight from the click: Chrome allows it only during one. A PDF or
+// EPUB is downloaded from its site, which needs the site's permission, also
+// asked for only from a click.
 $('side').addEventListener('click', () => {
   const opening = chrome.sidePanel.open({ windowId });
-  const asking = pdfOrigin && chrome.permissions.request({ origins: [`${pdfOrigin}/*`] }).catch(() => false);
+  const asking = bookOrigin && chrome.permissions.request({ origins: [`${bookOrigin}/*`] }).catch(() => false);
   Promise.all([opening, asking]).then(() => window.close());
 });
 
@@ -85,12 +87,26 @@ async function detectPdf(tab) {
   return true;
 }
 
-function showPdf(tab) {
+// A page that shows an EPUB (a reader like Bibi) draws the book its own way:
+// the side panel reads the EPUB file instead.
+async function detectEpub(tab) {
+  if (!/^https?:/.test(tab?.url || '') || BUILT_IN_HOSTS.includes(new URL(tab.url).hostname)) return '';
+  const url = await findEpub(tab.id).catch(() => '');
+  if (url) await noteEpubTab(tab, url);
+  return url;
+}
+
+// kind: 'PDF' or 'EPUB'; url: the file's address.
+function showBook(kind, url) {
   $('translate').hidden = $('play').hidden = $('pick').hidden = true;
-  $('side').textContent = 'Read this PDF in the side panel';
+  $('side').textContent = `Read this ${kind} in the side panel`;
   $('side').classList.add('primary');
-  if (/^https?:/.test(tab.url)) pdfOrigin = new URL(tab.url).origin;
-  setStatus("Chrome shows PDFs in its own viewer, which extensions can't change. The side panel shows the PDF's text, translates it and reads it aloud.");
+  if (/^https?:/.test(url)) bookOrigin = new URL(url).origin;
+  setStatus(
+    kind === 'PDF'
+      ? "Chrome shows PDFs in its own viewer, which extensions can't change. The side panel shows the PDF's text, translates it and reads it aloud."
+      : "This page shows an EPUB book in its own reader. The side panel shows the book's text, chapter by chapter, translates it and reads it aloud.",
+  );
 }
 $('play').addEventListener('click', () => command('togglePlay'));
 
