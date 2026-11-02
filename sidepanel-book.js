@@ -4,7 +4,7 @@
 // takes its text (PDF.js and pdf-text.js for a PDF, epub.js for an EPUB), and
 // does here what reader.js does on a web page: translates the open section
 // block by block, reads it aloud, and goes on into the next section. It also
-// translates the whole book into a text file (createExport).
+// translates the whole book into a text or Markdown file (createExport).
 // sidepanel.js talks to it as it talks to reader.js, through an object that
 // works like a port (BookReader.open).
 
@@ -506,10 +506,10 @@ const BookReader = (() => {
         chrome.permissions.request({ origins: [`${origin}/*`] }).then((granted) => granted && load(), () => {});
       }
       if (msg.type === 'file' && msg.data) load(new Uint8Array(msg.data));
-      if (msg.type === 'export' && book) exportBook(msg.action);
+      if (msg.type === 'export' && book) exportBook(msg.action, msg.format);
     }
 
-    // ---------- the whole translation, as a text file ----------
+    // ---------- the whole translation, as a text or Markdown file ----------
 
     function watchWhole(job) {
       whole?.unwatch(watcher);
@@ -517,12 +517,13 @@ const BookReader = (() => {
       job?.watch(watcher);
     }
 
-    // action: 'start' (the ⤓ TXT button), or one of the buttons it shows.
-    function exportBook(action) {
+    // action: 'start' (the ⤓ TXT and ⤓ MD buttons, format 'txt' or 'md'), or
+    // one of the buttons the job shows. Once the book is done, the other
+    // format comes at once from the same translations.
+    function exportBook(action, format) {
       if (action !== 'start') return whole?.act(action);
-      if (whole && !whole.closed && whole.view().phase !== 'done') return;
-      whole?.act('close');
-      const job = createExport(url, book, { ...settings });
+      if (whole && !whole.closed) return whole.view().phase === 'done' && whole.act('again', format);
+      const job = createExport(url, book, { ...settings }, format === 'md' ? 'md' : 'txt');
       wholeBooks.set(url, job);
       watchWhole(job);
       update();
@@ -610,16 +611,16 @@ const BookReader = (() => {
     return `book3:${k}:${id}`;
   }
 
-  // ---------- the whole translation, as a text file ----------
+  // ---------- the whole translation, as a text or Markdown file ----------
 
   // Translates every section not translated yet, in order (so a name is
   // translated as where it first comes), a few batches at a time, and keeps
   // each section's translations as they come: a stopped job resumes where it
   // stopped, and reading the book later costs nothing. Then saves the whole
-  // translation as a text file. It asks first, with the size, before using the
-  // AI key. Watchers are the panel's engines for the book:
-  // { update(), known(k), translated(k, pairs) }.
-  function createExport(url, book, settings) {
+  // translation as a text file (format 'txt') or a Markdown file ('md'). It
+  // asks first, with the size, before using the AI key. Watchers are the
+  // panel's engines for the book: { update(), known(k), translated(k, pairs) }.
+  function createExport(url, book, settings, format) {
     const id = bookId(book.kind, url, settings);
     const watchers = new Set();
     const buttons = {
@@ -771,7 +772,7 @@ const BookReader = (() => {
       if (closed) return;
       if (stale) {
         phase = 'error';
-        note = 'The target language or AI model changed, so this stopped. Click ⤓ TXT to start again.';
+        note = 'The target language or AI model changed, so this stopped. Click ⤓ TXT or ⤓ MD to start again.';
         buttons.error = ['close'];
       } else if (failed) {
         phase = 'error';
@@ -885,21 +886,17 @@ const BookReader = (() => {
       await flush();
     }
 
-    // The translation, paragraph by paragraph, with a blank line between
-    // paragraphs and two between sections. A paragraph not translated yet (in
-    // a partial file) is in the original language. The byte order mark lets
-    // Windows and phone apps see it is UTF-8.
-    function save(partial) {
-      const text = [book.title];
-      for (const p of parts) {
-        const paras = p.blocks
-          .map((b) => (p.same ? b.text : p.tr.get(b.text) ?? b.text))
-          .map((t) => t.replace(/`([^`]+)`/g, '$1').trim())
-          .filter(Boolean);
-        if (paras.length) text.push(paras.join('\n\n'));
-      }
-      const name = fileSafe(`${book.title} (${settings.targetLang}${partial ? ', unfinished' : ''})`) + '.txt';
-      const blob = new Blob([String.fromCharCode(0xfeff), text.join('\n\n\n'), '\n'], { type: 'text/plain;charset=utf-8' });
+    // A paragraph not translated yet (in a partial file) is in the original
+    // language.
+    function save(partial, as = format) {
+      const md = as === 'md';
+      const name = fileSafe(`${book.title} (${settings.targetLang}${partial ? ', unfinished' : ''})`) + (md ? '.md' : '.txt');
+      // The byte order mark lets Windows and phone apps see a text file is
+      // UTF-8 (rather than GBK); Markdown apps take UTF-8 anyway, and some
+      // would not see a heading on the first line after one.
+      const blob = md
+        ? new Blob([markdown()], { type: 'text/markdown;charset=utf-8' })
+        : new Blob([String.fromCharCode(0xfeff), plainText()], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = name;
@@ -908,13 +905,51 @@ const BookReader = (() => {
       return name;
     }
 
-    function act(action) {
+    function translationOf(p, b) {
+      return (p.same ? b.text : p.tr.get(b.text) ?? b.text).trim();
+    }
+
+    // The title, then each paragraph, with a blank line between paragraphs and
+    // two between sections. Inline code loses its backticks.
+    function plainText() {
+      const text = [book.title];
+      for (const p of parts) {
+        const paras = p.blocks.map((b) => translationOf(p, b).replace(/`([^`]+)`/g, '$1').trim()).filter(Boolean);
+        if (paras.length) text.push(paras.join('\n\n'));
+      }
+      return `${text.join('\n\n\n')}\n`;
+    }
+
+    // The title as "#", headings as "##" and below (the book's top heading
+    // rank as "##"; a PDF's headings are all "##"), paragraphs as they are,
+    // inline code as code, and other characters Markdown would take as
+    // formatting escaped.
+    function markdown() {
+      const ranks = parts.flatMap((p) => p.blocks.filter((b) => b.heading && b.rank).map((b) => b.rank));
+      const top = ranks.length ? Math.min(...ranks) : 1;
+      const out = [`# ${mdLine(book.title)}`];
+      for (const p of parts) {
+        for (const b of p.blocks) {
+          const text = translationOf(p, b);
+          if (!text) continue;
+          if (b.heading) out.push(`${'#'.repeat(Math.min(6, 2 + (b.rank || top) - top))} ${mdLine(text.replace(/\s*\n\s*/g, ' '))}`);
+          else out.push(text.split('\n').map((line) => mdLine(line.trim())).join('\n'));
+        }
+      }
+      return `${out.join('\n\n')}\n`;
+    }
+
+    function act(action, as) {
       if (closed) return;
       const stopped = phase === 'stopped' || phase === 'error';
       if ((action === 'go' && phase === 'confirm') || (action === 'resume' && stopped && !stale)) run();
       if (action === 'stop' && phase === 'running' && !stopping) {
         stopping = true;
         note = 'Stopping when the translations on their way are back...';
+        emit();
+      }
+      if (action === 'again' && phase === 'done') {
+        note = `Downloaded "${save(false, as === 'md' ? 'md' : 'txt')}".`;
         emit();
       }
       if (action === 'partial' && stopped && parts.length) {
@@ -1130,6 +1165,17 @@ const BookReader = (() => {
 
   function number(n) {
     return n.toLocaleString('en-US');
+  }
+
+  // One line of Markdown that shows as the text it is: code spans kept, and
+  // characters that would make emphasis, links, HTML or a heading, list or
+  // quote at the start of the line escaped.
+  function mdLine(text) {
+    const escaped = text
+      .split(/(`[^`]+`)/)
+      .map((part, i) => (i % 2 ? part : part.replace(/[\\*_[\]<>~]/g, (c) => `\\${c}`)))
+      .join('');
+    return escaped.replace(/^(\s*)([#+=|-]|\d+(?=[.)]))/, (m, space, mark) => (/\d/.test(mark) ? `${space}${mark}\\` : `${space}\\${mark}`));
   }
 
   // Characters Windows doesn't allow in file names.

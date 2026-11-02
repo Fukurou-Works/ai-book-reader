@@ -248,13 +248,13 @@ $('book-file').addEventListener('change', async () => {
   if (file) send('file', { data: await file.arrayBuffer() });
 });
 
-// The whole book's translation as a text file: sidepanel-book.js does it and
-// says which buttons to show.
+// The whole book's translation as a text or Markdown file: sidepanel-book.js
+// does it and says which buttons to show.
 const EXPORT_BUTTONS = ['go', 'resume', 'stop', 'partial', 'cancel', 'close'];
 
 function renderExport(job) {
   $('export').hidden = !job;
-  $('exportBook').disabled = !!job && job.phase !== 'done';
+  $('exportTxt').disabled = $('exportMd').disabled = !!job && job.phase !== 'done';
   if (!job) return;
   $('export-text').textContent = job.text;
   $('export-text').classList.toggle('error', job.phase === 'error');
@@ -263,7 +263,8 @@ function renderExport(job) {
   for (const name of EXPORT_BUTTONS) $(`export-${name}`).hidden = !job.buttons.includes(name);
 }
 
-$('exportBook').addEventListener('click', () => send('export', { action: 'start' }));
+$('exportTxt').addEventListener('click', () => send('export', { action: 'start', format: 'txt' }));
+$('exportMd').addEventListener('click', () => send('export', { action: 'start', format: 'md' }));
 for (const name of EXPORT_BUTTONS) $(`export-${name}`).addEventListener('click', () => send('export', { action: name }));
 
 // A PDF or EPUB keeps its place: where the reader has scrolled to.
