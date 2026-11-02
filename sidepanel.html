@@ -21,9 +21,9 @@
           <button id="larger" type="button" title="Larger text">A+</button>
         </span>
       </div>
-      <div id="pdfbar" class="pdfbar" hidden>
+      <div id="bookbar" class="bookbar" hidden>
         <button id="prevChapter" type="button" title="Previous section">‹</button>
-        <select id="chapter" title="Section of the PDF"></select>
+        <select id="chapter" title="Chapter or section"></select>
         <button id="nextChapter" type="button" title="Next section">›</button>
       </div>
     </header>
@@ -48,17 +48,18 @@
     <section id="text" class="pane" role="tabpanel">
       <main id="blocks"></main>
       <p id="empty" class="empty"></p>
-      <div id="pdf-access" class="pdf-access" hidden>
+      <div id="book-access" class="book-access" hidden>
         <button id="allow" type="button" class="primary"></button>
         <label id="pick-file" class="file-button">
-          <input id="pdf-file" type="file" accept="application/pdf,.pdf" />
-          Choose the PDF file
+          <input id="book-file" type="file" accept="application/pdf,.pdf,application/epub+zip,.epub" />
+          <span id="pick-file-text">Choose the file</span>
         </label>
       </div>
     </section>
     <script src="shared.js"></script>
     <script src="pdf-text.js"></script>
-    <script src="sidepanel-pdf.js"></script>
+    <script src="epub.js"></script>
+    <script src="sidepanel-book.js"></script>
     <script src="sidepanel.js"></script>
   </body>
 </html>

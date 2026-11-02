@@ -29,11 +29,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-// A PDF is read by the side panel, not by a page script: the panel says
-// whether it took the command.
+// A PDF or EPUB is read by the side panel, not by a page script: the panel
+// says whether it took the command.
 chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== 'toggle-read' || !tab?.id) return;
-  const res = await chrome.runtime.sendMessage({ type: 'pdfCommand', tabId: tab.id }).catch(() => null);
+  const res = await chrome.runtime.sendMessage({ type: 'bookCommand', tabId: tab.id }).catch(() => null);
   if (!res?.handled) commandTab(tab.id, 'togglePlay').catch(() => {});
 });
 

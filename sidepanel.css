@@ -56,24 +56,24 @@ header {
   padding: 3px 4px;
 }
 
-/* A PDF's sections. */
-.pdfbar {
+/* A PDF's or EPUB's sections. */
+.bookbar {
   display: flex;
   gap: 6px;
   margin-top: 8px;
 }
 
-.pdfbar[hidden] {
+.bookbar[hidden] {
   display: none;
 }
 
-.pdfbar select {
+.bookbar select {
   flex: 1;
   min-width: 0;
   padding: 3px 6px;
 }
 
-.pdfbar button {
+.bookbar button {
   margin: 0;
   padding: 2px 10px;
 }
@@ -195,7 +195,7 @@ main:empty {
   padding: 0;
 }
 
-.pdf-access {
+.book-access {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -203,12 +203,12 @@ main:empty {
   margin: 0 14px 16px;
 }
 
-.pdf-access[hidden],
-.pdf-access [hidden] {
+.book-access[hidden],
+.book-access [hidden] {
   display: none;
 }
 
-.pdf-access button {
+.book-access button {
   margin: 0;
 }
 

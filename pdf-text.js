@@ -2,7 +2,8 @@
 // reading order, in sections taken from the PDF's outline (its bookmarks).
 // PDF.js gives the text as runs placed on the page; these are put back into
 // lines, and the lines into paragraphs, from how the page is laid out.
-// Loaded by the side panel (sidepanel-pdf.js), and by the tests under Node.
+// Loaded by the side panel (sidepanel-book.js), and by the tests under Node.
+// splitLong is used for EPUBs too.
 
 const PdfText = (() => {
   const OUTLINE_DEPTH = 2; // outline levels that become sections
@@ -286,7 +287,7 @@ const PdfText = (() => {
   // whole sentences, so each part translates and reads in reasonable time.
   function splitLong(text) {
     if (text.length <= MAX_BLOCK_CHARS) return [text];
-    const sentences = text.match(/[^.!?。！？]+(?:[.!?。！？]+["”’)\]]*\s*|$)/g) || [text];
+    const sentences = text.match(/[^.!?。！？．]+(?:[.!?。！？．]+["”’)\]]*\s*|$)/g) || [text];
     const parts = [];
     let part = '';
     for (const s of sentences) {
@@ -301,7 +302,7 @@ const PdfText = (() => {
     return parts;
   }
 
-  return { pdfSections, pageLines, sectionBlocks };
+  return { pdfSections, pageLines, sectionBlocks, splitLong };
 })();
 
 if (typeof module !== 'undefined') module.exports = PdfText;
