@@ -31,15 +31,14 @@ new MutationObserver((records) => {
 let wereadAhead = null;
 let wereadOpen = null; // the copy wereadChapter last gave
 
-// The open chapter: the newest copy of the chapter in the window title
-// ("Book - Chapter - Author - 微信读书"), since WeRead also lays out the next
-// chapter ahead of time. Reading that went on is ahead of it until the window
-// title changes.
+// The open chapter: the newest copy of the chapter the pages show, since WeRead
+// also lays out the next chapter ahead of time. Reading that went on is ahead
+// of it until the pages show another chapter.
 function wereadChapter() {
-  const shown = wereadTitles().chapter;
-  if (wereadAhead && shown !== wereadAhead.from) wereadAhead = null;
+  const titles = wereadShownTitles();
+  if (wereadAhead && titles[0] !== wereadAhead.from) wereadAhead = null;
   wereadOpen = null;
-  for (const title of [wereadAhead?.title, shown]) {
+  for (const title of [wereadAhead?.title, ...titles]) {
     wereadOpen = title && wereadCopy(title);
     if (wereadOpen) return wereadOpen.html;
   }
@@ -47,13 +46,28 @@ function wereadChapter() {
   return wereadOpen?.html || '';
 }
 
-// The newest copy of a chapter. Titles like "二" turn up in the text of other
-// chapters, so one with the title as a heading comes first.
+// The title of the chapter the pages show, best first: the one over the left
+// page (WeRead leaves it out on some pages), the table of contents' selected
+// item, and the window title's, which can't always be told from the book's
+// title and author.
+function wereadShownTitles() {
+  const text = (el) => el?.textContent.trim() || '';
+  return [
+    text(document.querySelector('.renderTargetPageInfo_header_chapterTitle')),
+    text(document.querySelector('.readerCatalog_list_item_selected .readerCatalog_list_item_title_text')),
+    wereadTitles().chapter,
+  ].filter(Boolean);
+}
+
+// The newest copy of a chapter. Titles like "二" or "拍卖" turn up in the text
+// of other chapters, so one with the title as a heading, or at the start of
+// its text, comes first.
 function wereadCopy(title) {
   const t = squash(title);
   return (
     wereadCopies.findLast((c) => c.heads.includes(t)) ||
     wereadCopies.findLast((c) => c.heads.join('').includes(t)) ||
+    wereadCopies.findLast((c) => c.text.slice(0, t.length + 20).includes(t)) ||
     wereadCopies.findLast((c) => c.text.includes(t))
   );
 }
@@ -65,14 +79,15 @@ function wereadGoNext() {
   const name = (li) => li.querySelector('.readerCatalog_list_item_title_text')?.textContent.trim() || '';
   // The open item, by its place: books repeat titles ("二" in every volume).
   let i = wereadAhead?.at ?? items.findIndex((li) => li.matches('.readerCatalog_list_item_selected'));
-  if (i < 0) i = items.findIndex((li) => squash(name(li)) === squash(wereadTitles().chapter));
+  const shown = wereadShownTitles();
+  if (i < 0) i = items.findIndex((li) => shown.some((t) => squash(name(li)) === squash(t)));
   if (i < 0) return false;
   // A volume and its first chapter can be the same text (卷一 and 一).
   let next = i + 1;
   while (items[next] && wereadOpen?.heads.includes(squash(name(items[next])))) next++;
   const li = items[next];
   if (!li || li.matches('.readerCatalog_list_item_disabled')) return false;
-  wereadAhead = { title: name(li), at: next, from: wereadAhead?.from ?? wereadTitles().chapter };
+  wereadAhead = { title: name(li), at: next, from: wereadAhead?.from ?? shown[0] };
   return true;
 }
 
@@ -88,9 +103,18 @@ function wereadStayHere() {
   wereadAhead = null;
 }
 
+// The window title is "Book - Chapter - Author - 微信读书", or "Book - Author -
+// 微信读书" before a chapter is open. A book's title can have " - " in it too
+// ("Ron Chernow - Titan"), so it is taken whole from WeRead's top bar.
 function wereadTitles() {
-  const parts = document.title.split(' - ');
-  return parts.length >= 4 ? { book: parts[0], chapter: parts.slice(1, -2).join(' - ') } : { book: '', chapter: '' };
+  const parts = document.title.split(' - ').slice(0, -1);
+  const top = squash(document.querySelector('.readerTopBar_title_link')?.textContent || '');
+  let n = 1;
+  for (let k = 1; k < parts.length; k++) {
+    if (squash(parts.slice(0, k).join(' - ')) === top) n = k;
+  }
+  if (parts.length < 2) return { book: '', chapter: '' };
+  return { book: parts.slice(0, n).join(' - '), chapter: parts.slice(n, -1).join(' - ') };
 }
 
 function squash(text) {
