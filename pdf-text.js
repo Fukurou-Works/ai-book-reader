@@ -97,7 +97,36 @@ const PdfText = (() => {
         lines.push(line);
       }
     }
-    return lines.map(finishLine).filter((l) => l.text);
+    return joinDropCaps(lines.map(finishLine).filter((l) => l.text));
+  }
+
+  // A drop cap is a paragraph's first letter, set large beside its first
+  // lines. PDFs often keep it apart from them, even ahead of the chapter's
+  // heading. It goes with the line beside its top, as the line's cap (put
+  // back at its start by withCap), and the lines beside it count as starting
+  // where it does: they are only moved right to make room for it, and are not
+  // an indented passage.
+  const DROP_CAP = /^["“‘'(]?\p{L}[’']?$/u;
+  function joinDropCaps(lines) {
+    const caps = lines.filter((l) => DROP_CAP.test(l.text));
+    const joined = new Set();
+    for (const cap of caps) {
+      const beside = lines.filter(
+        (l) => !caps.includes(l) && l.size * 1.3 <= cap.size && l.x >= cap.right - l.size * 0.5 && l.x <= cap.right + l.size * 2,
+      );
+      let first = null;
+      for (const l of beside) {
+        if (l.y >= cap.y - l.size * 0.5 && l.y <= cap.y + cap.size && (!first || l.y > first.y)) first = l;
+      }
+      if (!first) continue;
+      for (const l of beside) {
+        if (Math.abs(l.x - first.x) < 1 && l.y < first.y && l.y > cap.y - cap.size) l.x = cap.x;
+      }
+      first.cap = cap.text;
+      first.x = cap.x;
+      joined.add(cap);
+    }
+    return joined.size ? lines.filter((l) => !joined.has(l)) : lines;
   }
 
   // Joins a line's runs, without footnote marks: small raised numbers or
@@ -113,7 +142,16 @@ const PdfText = (() => {
       prev = run;
     }
     const start = line.runs.find((r) => /\S/.test(r.str));
-    return { text: text.replace(/\s+/g, ' ').trim(), x: start ? start.x : line.x, y: line.y, right: line.right, size: line.size };
+    // spaced: the PDF has a space before the line's first word, which tells
+    // whether a drop cap is a word of its own ("A long time") or not ("When").
+    return {
+      text: text.replace(/\s+/g, ' ').trim(),
+      x: start ? start.x : line.x,
+      y: line.y,
+      right: line.right,
+      size: line.size,
+      spaced: /^\s/.test(text),
+    };
   }
 
   // ---------- paragraphs ----------
@@ -135,6 +173,7 @@ const PdfText = (() => {
     }
     const furniture = runningLines(sample);
     const body = bodySize(sample);
+    const words = wordCounts(sample);
     const lines = [];
     for (const { index, lines: all } of pages) {
       const kept = stripFurniture(all, furniture, body);
@@ -142,10 +181,44 @@ const PdfText = (() => {
       for (const line of kept) {
         const after = index > start.page || line.y <= startY(start) + 1;
         const before = index < end.page || line.y > startY(end) + 1;
-        if (after && before) lines.push({ ...line, page: index, stats });
+        if (after && before) lines.push({ ...line, text: withCap(line, words), page: index, stats });
       }
     }
     return toBlocks(lines, body);
+  }
+
+  const WORD = /\p{L}+(?:[’']\p{L}+)*/gu;
+
+  // How often each word (in lower case) is in the pages' text. A letter
+  // followed by a full stop is an initial, not a word; the first word of a
+  // line with a drop cap may be only part of one.
+  function wordCounts(pages) {
+    const counts = new Map();
+    for (const { lines } of pages) {
+      for (const l of lines) {
+        let first = true;
+        for (const m of l.text.matchAll(WORD)) {
+          const skip = (first && l.cap) || (m[0].length === 1 && l.text[m.index + 1] === '.');
+          first = false;
+          if (!skip) counts.set(m[0].toLowerCase(), (counts.get(m[0].toLowerCase()) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }
+
+  // A drop cap's line with the cap back at its start. The PDF seldom tells
+  // whether the cap is a word of its own ("I grew") or the start of one
+  // ("In", "When"), so the text around it does: the cap stands apart when
+  // its letter is a word there, and the line's first word is found there
+  // more often than the two joined.
+  function withCap(line, counts) {
+    if (!line.cap) return line.text;
+    const n = (w) => counts.get(w) || 0;
+    const letter = /^["“‘'(]?(\p{L})$/u.exec(line.cap)?.[1].toLowerCase();
+    const next = (line.text.match(WORD)?.[0] || '').toLowerCase();
+    const apart = line.spaced || (letter && n(letter) > 1 && n(next) >= n(letter + next));
+    return line.cap + (apart ? ' ' : '') + line.text;
   }
 
   // The font size most of the text is in.
@@ -234,9 +307,15 @@ const PdfText = (() => {
     return best;
   }
 
+  const SENTENCE_END = /[.!?:;。！？：”"’)\]]$/;
+
   // A new paragraph starts at a heading, after a blank line, at an indented
-  // line, and where an indented passage ends. Across a page or column break
-  // only an indent, or a short line ending a sentence before it, tells.
+  // line, and where an indented passage ends with a sentence (two indented
+  // lines may also be a paragraph of one line and the next paragraph's first
+  // line, which goes on below). Across a page or column break only an indent,
+  // or a short line ending a sentence before it, tells. A paragraph of one
+  // line ends short, and the next paragraph's first line is indented as much
+  // as it is.
   function toBlocks(lines, body) {
     const blocks = [];
     let cur = null;
@@ -247,12 +326,16 @@ const PdfText = (() => {
       if (!fresh) {
         const indent = body * 0.6;
         if (line.page !== prev.page || line.y > prev.y + line.size) {
-          fresh = indented(line, line.stats, body) || (endsShort(prev, prev.stats, body) && /[.!?:;。！？：”"’)\]]$/.test(prev.text));
+          fresh = indented(line, line.stats, body) || (endsShort(prev, prev.stats, body) && SENTENCE_END.test(prev.text));
         } else {
           fresh =
             prev.y - line.y > Math.max(line.stats.lineGap, line.size) * 1.4 ||
             (line.x > prev.x + indent && indented(line, line.stats, body)) ||
-            (cur.lines > 1 && line.x < prev.x - indent);
+            (cur.lines > 1 && line.x < prev.x - indent && SENTENCE_END.test(prev.text)) ||
+            (Math.abs(line.x - prev.x) <= indent &&
+              indented(line, line.stats, body) &&
+              endsShort(prev, prev.stats, body) &&
+              SENTENCE_END.test(prev.text));
         }
       }
       if (fresh) {
@@ -291,7 +374,7 @@ const PdfText = (() => {
     const parts = [];
     let part = '';
     for (const s of sentences) {
-      if (part && part.length + s.length > MAX_BLOCK_CHARS * 0.7) {
+      if (part && part.length + s.length > MAX_BLOCK_CHARS * 0.7 && sentenceBreak(part, s)) {
         parts.push(part.trim());
         part = '';
       }
@@ -300,6 +383,15 @@ const PdfText = (() => {
     if (part.trim()) parts.push(part.trim());
     // A single sentence longer than the limit stays whole.
     return parts;
+  }
+
+  // Whether a sentence really ends between before and after: not at an
+  // abbreviation or an initial ("Jr., both", "Dr. Bart", "John D.
+  // Rockefeller"), and not where the text goes on in lower case.
+  const ABBREVIATION =
+    /(?:^|[\s(“"‘'.])(?:\p{Lu}|Mr|Mrs|Ms|Dr|St|Jr|Sr|Mt|Ft|Gen|Col|Capt|Lt|Sgt|Rev|Prof|Gov|Sen|Rep|Hon|Inc|Co|Corp|Ltd|Bros|No|vs)\.\s*$/u;
+  function sentenceBreak(before, after) {
+    return !ABBREVIATION.test(before) && !/^[\s"“‘'(\[]*[\p{Ll},;:]/u.test(after);
   }
 
   return { pdfSections, pageLines, sectionBlocks, splitLong };
