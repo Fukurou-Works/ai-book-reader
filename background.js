@@ -238,7 +238,7 @@ async function namesNote(settings, req) {
 
 // ---------- understanding the article ----------
 
-// Main points and people of an article, for the side panel. The article goes
+// Main points, summary and people of an article, for the side panel. The article goes
 // in the system prompt, the same one the questions use, so it is cached once
 // for both.
 async function articleGuide(settings, req) {
@@ -247,7 +247,7 @@ async function articleGuide(settings, req) {
   const key = `guide|${settings.provider}|${settings.model}|${system}|${extra}`;
   const hit = cache.get(key);
   if (hit && !req.fresh) return hit;
-  const raw = await callModel(settings, system, guidePrompt(settings.targetLang), { cache: true, extra });
+  const raw = await callModel(settings, system, guidePrompt(settings.targetLang, articleLength(req.blocks)), { cache: true, extra });
   const guide = parseGuide(raw, req.blocks.length);
   remember(key, guide);
   return guide;
@@ -275,12 +275,27 @@ function articleSystemPrompt(lang, req) {
   ].join('\n\n');
 }
 
-function guidePrompt(lang) {
+// The article's length: its Chinese and Japanese characters, or its words for
+// other languages, whichever it has more of (both are counted in the total).
+function articleLength(blocks) {
+  const text = blocks.map((b) => b.text).join('\n').slice(0, MAX_ARTICLE_CHARS);
+  const cjk = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+  const chars = (text.match(cjk) || []).length;
+  const words = (text.replace(cjk, ' ').match(/[\p{L}\p{N}]+/gu) || []).length;
+  return { count: chars + words, unit: chars > words ? 'characters' : 'words' };
+}
+
+// The summary is 10% to 15% of the article's length.
+function guidePrompt(lang, length) {
+  const low = Math.max(30, Math.round(length.count * 0.1));
+  const high = Math.max(50, Math.round(length.count * 0.15));
   return [
     'Help me get into this article before and while I read it.',
     `Reply with JSON only, no commentary, all text in ${lang}:`,
-    '{"summary": "<what the article is about, two or three sentences>", "points": [{"text": "<one main point, one or two sentences>", "block": <number of the block where it is made>}], "people": [{"name": "<name as the article writes it, and in ' + lang + ' after it in parentheses if different>", "about": "<who they are and their part in the article, one sentence>"}]}',
-    'Give 4 to 8 main points, in the order the article makes them. People: the people (or characters, or groups acting like people) who matter to the article, at most 10; an empty list if there are none.',
+    '{"points": [{"text": "<one main point, one or two sentences>", "block": <number of the block where it is made>}], "summary": "<the summary>", "people": [{"name": "<name as the article writes it, and in ' + lang + ' after it in parentheses if different>", "about": "<who they are and their part in the article, one sentence>"}]}',
+    'Points: 4 to 8 main points, in the order the article makes them.',
+    `Summary: a detailed summary of the whole article, from start to end in its order: what it sets out to do, its arguments and the reasons and key examples or facts behind them, what happens (for a story), and where it ends up. The article is about ${length.count} ${length.unit} long; make the summary 10% to 15% of that, about ${low} to ${high} ${length.unit} (or as much text in ${lang}). Write it in paragraphs, one blank line ("\\n\\n") between them; no lists, headings or block numbers.`,
+    'People: the people (or characters, or groups acting like people) who matter to the article, at most 10; an empty list if there are none.',
   ].join('\n');
 }
 

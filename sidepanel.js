@@ -2,7 +2,7 @@
 // text and translation, the block being read, and the reading controls. The
 // page script does the work; this connects to it and follows the tab. A PDF
 // or EPUB has no page script: sidepanel-book.js reads it here, behind the
-// same kind of connection. The Guide tab has the article's main points and people, and
+// same kind of connection. The Guide tab has the article's main points, summary and people, and
 // answers questions about it (both from the AI model, through background.js).
 const $ = (id) => document.getElementById(id);
 
@@ -460,7 +460,6 @@ function renderGuide() {
   content.replaceChildren();
   const guide = entry?.status === 'done' ? entry.guide : null;
   if (!guide) return;
-  if (guide.summary) content.appendChild(document.createElement('p')).textContent = guide.summary;
   if (guide.points.length) {
     content.appendChild(document.createElement('h2')).textContent = 'Main points';
     const ol = content.appendChild(document.createElement('ol'));
@@ -473,6 +472,11 @@ function renderGuide() {
         li.title = 'Show in the text';
       }
     }
+  }
+  const paragraphs = guide.summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (paragraphs.length) {
+    content.appendChild(document.createElement('h2')).textContent = 'Summary';
+    for (const text of paragraphs) content.appendChild(document.createElement('p')).textContent = text;
   }
   if (guide.people.length) {
     content.appendChild(document.createElement('h2')).textContent = 'People';
