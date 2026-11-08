@@ -34,6 +34,7 @@ On the bar:
 - **Sections** opens the section picker (see below). Not shown on WeRead.
 - **Side panel** opens the side panel (see below).
 - If the page is already in the language you translate into, the bar says **Already in <language>**, the Translate button goes away, and **▶** reads the original text.
+- To move the bar, drag it by **⋮⋮** at its left end. It stays where you leave it on that site (also after reloading), and keeps to the nearest corner when the window changes size. Double-click **⋮⋮** to put it back in the bottom-right corner.
 
 The extension popup has the same buttons, plus the language and the reading speed.
 

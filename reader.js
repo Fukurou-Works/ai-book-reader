@@ -49,6 +49,7 @@ let sideClip = null; // { id, done }: the clip a side panel is playing
 const clips = new Map(); // translation -> Promise<ArrayBuffer> (MP3)
 
 const panel = createPanel();
+let barPos = null; // where the bar was dragged to on this site, see placeBar
 const siteRoot = () => SITE_ROOTS.map((s) => document.querySelector(s)).find(Boolean);
 const weread = location.hostname === 'weread.qq.com';
 const generic = !weread && !siteRoot() && location.hostname !== 'learning.oreilly.com';
@@ -919,8 +920,13 @@ function createPanel() {
       .status { max-width: 260px; padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .status.error { color: #ffb4a8; white-space: normal; }
       .status:empty { display: none; }
+      .grip { align-self: stretch; display: flex; align-items: center; margin: -6px 0 -6px -8px; padding: 0 2px 0 6px;
+        color: #8b949e; letter-spacing: -3px; cursor: grab; user-select: none; touch-action: none; }
+      .grip:hover { color: #fff; }
+      .grip.dragging { cursor: grabbing; }
     </style>
     <div class="bar main">
+      <span class="grip" title="Drag to move the bar. Double-click to put it back.">⋮⋮</span>
       <button class="tr" type="button"></button>
       <button class="play" type="button" title="Read aloud (Alt+Shift+R)"></button>
       <button class="stop" type="button" title="Stop reading">■</button>
@@ -929,6 +935,7 @@ function createPanel() {
       <span class="status"></span>
     </div>
     <div class="bar picker" hidden>
+      <span class="grip" title="Drag to move the bar. Double-click to put it back.">⋮⋮</span>
       <select class="mode"><option value="include">Click to include</option><option value="exclude">Click to exclude</option></select>
       <select class="scope"><option value="site">on this site</option><option value="page">on this page only</option></select>
       <label><input class="keep" type="checkbox" /> Keep automatic article</label>
@@ -955,17 +962,112 @@ function createPanel() {
     update();
   });
   $('.keep').addEventListener('change', () => setKeepAuto($('.keep').checked));
+  for (const grip of shadow.querySelectorAll('.grip')) dragBar(host, grip);
   return { host, shadow };
 }
+
+// ---------- moving the bar ----------
+// The bar can be dragged by its grip anywhere in the window. Where it is left
+// is kept for the site, held by the window corner nearest to it, so it stays
+// put when the window changes size. barPos: { h: 'left' | 'right', x,
+// v: 'top' | 'bottom', y }, x and y in pixels from those edges; null for the
+// bottom-right corner set in reader.css.
+
+const BAR_POSITIONS = 'barPositions'; // storage: site -> barPos
+
+async function loadBarPos() {
+  const { [BAR_POSITIONS]: all = {} } = await chrome.storage.local.get(BAR_POSITIONS);
+  barPos = all[location.hostname] || null;
+  placeBar();
+}
+
+async function saveBarPos() {
+  const { [BAR_POSITIONS]: all = {} } = await chrome.storage.local.get(BAR_POSITIONS);
+  if (barPos) all[location.hostname] = barPos;
+  else delete all[location.hostname];
+  await chrome.storage.local.set({ [BAR_POSITIONS]: all });
+}
+
+// The window without its scroll bars, which is what a fixed bar sits in.
+function viewSize() {
+  return { w: document.documentElement.clientWidth || innerWidth, h: document.documentElement.clientHeight || innerHeight };
+}
+
+// Puts the bar where barPos says, kept inside the window.
+function placeBar() {
+  const st = panel.host.style;
+  if (!barPos) {
+    st.left = st.top = st.right = st.bottom = '';
+    return;
+  }
+  const { w, h } = viewSize();
+  const x = Math.max(0, Math.min(barPos.x, w - panel.host.offsetWidth));
+  const y = Math.max(0, Math.min(barPos.y, h - panel.host.offsetHeight));
+  st.left = barPos.h === 'left' ? `${x}px` : 'auto';
+  st.right = barPos.h === 'right' ? `${x}px` : 'auto';
+  st.top = barPos.v === 'top' ? `${y}px` : 'auto';
+  st.bottom = barPos.v === 'bottom' ? `${y}px` : 'auto';
+}
+
+function dragBar(host, grip) {
+  let from = null; // { id, dx, dy }: the pointer's offset in the bar
+  grip.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const r = host.getBoundingClientRect();
+    from = { id: event.pointerId, dx: event.clientX - r.left, dy: event.clientY - r.top };
+    grip.setPointerCapture(event.pointerId);
+    grip.classList.add('dragging');
+  });
+  grip.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== from?.id) return;
+    const { w, h } = viewSize();
+    const left = Math.max(0, Math.min(event.clientX - from.dx, w - host.offsetWidth));
+    const top = Math.max(0, Math.min(event.clientY - from.dy, h - host.offsetHeight));
+    Object.assign(host.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto' });
+  });
+  const drop = (event) => {
+    if (event.pointerId !== from?.id) return;
+    from = null;
+    grip.classList.remove('dragging');
+    const r = host.getBoundingClientRect();
+    const { w, h } = viewSize();
+    const right = r.left + r.width / 2 > w / 2;
+    const bottom = r.top + r.height / 2 > h / 2;
+    barPos = {
+      h: right ? 'right' : 'left',
+      x: Math.round(right ? w - r.right : r.left),
+      v: bottom ? 'bottom' : 'top',
+      y: Math.round(bottom ? h - r.bottom : r.top),
+    };
+    placeBar();
+    saveBarPos();
+  };
+  grip.addEventListener('pointerup', drop);
+  grip.addEventListener('pointercancel', drop);
+  grip.addEventListener('dblclick', () => {
+    barPos = null;
+    placeBar();
+    saveBarPos();
+  });
+}
+
+addEventListener('resize', placeBar);
+loadBarPos();
 
 function update() {
   if (!panel) return;
   updateSide();
   if (!chapter && !picking) return panel.host.remove();
-  if (!panel.host.isConnected) document.body.append(panel.host);
+  const shown = !panel.host.isConnected;
+  if (shown) document.body.append(panel.host);
   const $ = (s) => panel.shadow.querySelector(s);
+  const switched = $('.main').hidden !== !!picking;
   $('.main').hidden = !!picking;
   $('.picker').hidden = !picking;
+  // Kept inside the window: it may have been smaller when last placed, and
+  // the picker is bigger than the bar.
+  if (shown || switched) placeBar();
   if (picking) {
     $('.mode').value = picking.mode;
     $('.scope').value = picking.scope;
