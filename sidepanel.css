@@ -269,7 +269,7 @@ main:empty {
   display: none;
 }
 
-/* Guide: summary, main points and people, then the questions and answers. */
+/* Guide: main points, summary and people, then the questions and answers. */
 .guide-scroll {
   flex: 1;
   overflow-y: auto;
@@ -312,6 +312,10 @@ main:empty {
 
 #guide-content li {
   margin-bottom: 6px;
+}
+
+#guide-content p {
+  margin: 0 0 8px;
 }
 
 .point[data-block] {

@@ -44,7 +44,7 @@ The extension popup has the same buttons, plus the language and the reading spee
 The side panel has two tabs:
 
 - **Text** (right): the article as described above.
-- **Guide** (left): a short summary, the main points in order, and the main people (when the article has any), written in your target language by the AI model when you open the tab. Click a main point to see its paragraph in the Text tab; **↻** makes them again. Below them, ask questions about the article: answers come from the article (the model says when it does not cover something), and numbers like **[12]** link to the paragraph they refer to. Each article or chapter keeps its own conversation while the panel is open. Both need an AI API key, even for a page that is not translated.
+- **Guide** (left): the main points in order, then a summary of the whole article (about 10% to 15% of its length, in paragraphs), and the main people (when the article has any), written in your target language by the AI model when you open the tab. Click a main point to see its paragraph in the Text tab; **↻** makes them again. Below them, ask questions about the article: answers come from the article (the model says when it does not cover something), and numbers like **[12]** link to the paragraph they refer to. Each article or chapter keeps its own conversation while the panel is open. Both need an AI API key, even for a page that is not translated.
 
 ## PDFs and EPUBs in the side panel
 
@@ -116,12 +116,12 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `weread-capture.js` | Runs on WeRead from page start and keeps the chapter HTML WeRead briefly decrypts, and the character positions from `weread-canvas.js`, for `reader.js` |
 | `weread-canvas.js` | Runs in WeRead's own JavaScript world and records where each character is drawn on the page canvases |
 | `reader.css` | Translation, highlight and bar styles, the off-screen WeRead text, and the marks and **▶** buttons over WeRead pages |
-| `sidepanel.*` | Side panel: connects to the active tab's page script (or, for a PDF or EPUB, to `sidepanel-book.js`), shows its blocks, translations and reading state (Text tab), the main points, people and questions about the article (Guide tab), the book's sections, and plays the sound of reading started there |
+| `sidepanel.*` | Side panel: connects to the active tab's page script (or, for a PDF or EPUB, to `sidepanel-book.js`), shows its blocks, translations and reading state (Text tab), the main points, summary, people and questions about the article (Guide tab), the book's sections, and plays the sound of reading started there |
 | `sidepanel-book.js` | PDFs and EPUBs: download (with the site permission, through the reader page, or a chosen file), translation queue, reading aloud and going on into the next section, saved place, and the whole book's translation as a text or Markdown file, all in the side panel |
 | `epub.js` | EPUBs: unzips the file, and takes the sections from the table of contents and the paragraphs and headings from the pages |
 | `pdf-text.js` | PDFs: sections from the outline, and paragraphs and headings from the text on the pages. Its splitting of long paragraphs is used for EPUBs too |
 | `lib/pdfjs/` | [PDF.js](https://github.com/mozilla/pdf.js) 6.4.299 (Apache 2.0): `pdf.min.mjs`, its worker, and the character maps for Chinese, Japanese and Korean PDFs. Copied from the `pdfjs-dist` package; update by copying the same files from a newer one |
-| `background.js` | Service worker: AI calls (translation with retries and batch splitting; the Guide's main points and answers, with the article as a cached system prompt), language detection, Azure Speech synthesis and voice list |
+| `background.js` | Service worker: AI calls (translation with retries and batch splitting; the Guide's main points, summary and answers, with the article as a cached system prompt), language detection, Azure Speech synthesis and voice list |
 | `shared.js` | Languages and default voices, AI presets, default settings, site rule matching, page script injection, PDF addresses, finding a page's EPUB, side panel fonts (and whether one is installed, by comparing text widths drawn with and without it, or for a font loaded by its full name, whether it loads). 仓耳今楷's five weight files share one family name and all claim the normal weight, so by family name Chrome picks the boldest; each weight is loaded by its full name (`local()` in a `FontFace`) instead |
 | `popup.*`, `options.*`, `ui.css` | Toolbar popup and settings page |
 | `icons/` | `icon.svg` and the PNG sizes made from it |
