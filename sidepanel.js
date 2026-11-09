@@ -2,8 +2,8 @@
 // text and translation, the block being read, and the reading controls. The
 // page script does the work; this connects to it and follows the tab. A PDF
 // or EPUB has no page script: sidepanel-book.js reads it here, behind the
-// same kind of connection. The Guide tab has the article's main points, summary and people, and
-// answers questions about it (both from the AI model, through background.js).
+// same kind of connection. The Summary tab has a summary of the article (from
+// the AI model, through background.js).
 const $ = (id) => document.getElementById(id);
 
 let port = null;
@@ -19,8 +19,6 @@ let articleKey = ''; // the article's text, hashed; '' when there is none
 let articleTitle = '';
 let articleBook = ''; // the book (or page) whose names the translation keeps the same
 const guides = new Map(); // articleKey -> { status: 'loading' | 'done' | 'error', guide, error }
-const chats = new Map(); // articleKey -> [{ role: 'user' | 'assistant' | 'error', content, failed }]
-let asking = ''; // articleKey of the question waiting for its answer
 let guideTimer = 0;
 let tab = 'text';
 try {
@@ -193,7 +191,7 @@ $('blocks').addEventListener('click', (event) => {
   send('play', { index: Number(button.parentElement.dataset.i) });
 });
 
-// The first block showing in the Text tab (or last showing, while the Guide
+// The first block showing in the Text tab (or last showing, while the Summary
 // tab is open).
 let lastShown = 0;
 function firstShown() {
@@ -392,16 +390,6 @@ document.querySelector('.tabs').addEventListener('click', (event) => {
   if (button) showTab(button.dataset.tab);
 });
 
-// Shows block i in the Text tab.
-function jumpTo(i) {
-  const el = document.querySelector(`.block[data-i="${i}"]`);
-  if (!el) return;
-  showTab('text');
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  el.classList.add('flash');
-  setTimeout(() => el.classList.remove('flash'), 1500);
-}
-
 // ---------- guide ----------
 
 // Translations arriving change the blocks, not the article: it is known by
@@ -412,11 +400,10 @@ function setArticle(list) {
   if (key === articleKey) return;
   articleKey = key;
   renderGuide();
-  renderChat();
   scheduleGuide();
 }
 
-// The main points are made when the Guide tab shows, once the article has
+// The summary is made when the Summary tab shows, once the article has
 // settled (a page can still be adding to it).
 function scheduleGuide(delay = 1000) {
   clearTimeout(guideTimer);
@@ -451,130 +438,20 @@ function renderGuide() {
   const status = $('guide-status');
   status.classList.toggle('error', entry?.status === 'error');
   if (!articleKey) status.textContent = 'No article on this page yet.';
-  else if (!entry || entry.status === 'loading') status.textContent = 'Reading the article for its main points...';
+  else if (!entry || entry.status === 'loading') status.textContent = 'Reading the article to summarize it...';
   else if (entry.status === 'error') status.textContent = entry.error;
   else status.textContent = '';
   $('regenerate').hidden = !entry || entry.status === 'loading';
-  $('ask').hidden = !articleKey;
   const content = $('guide-content');
   content.replaceChildren();
   const guide = entry?.status === 'done' ? entry.guide : null;
   if (!guide) return;
-  if (guide.points.length) {
-    content.appendChild(document.createElement('h2')).textContent = 'Main points';
-    const ol = content.appendChild(document.createElement('ol'));
-    for (const point of guide.points) {
-      const li = ol.appendChild(document.createElement('li'));
-      li.className = 'point';
-      li.textContent = point.text;
-      if (point.block >= 0) {
-        li.dataset.block = point.block;
-        li.title = 'Show in the text';
-      }
-    }
-  }
-  const paragraphs = guide.summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  if (paragraphs.length) {
-    content.appendChild(document.createElement('h2')).textContent = 'Summary';
-    for (const text of paragraphs) content.appendChild(document.createElement('p')).textContent = text;
-  }
-  if (guide.people.length) {
-    content.appendChild(document.createElement('h2')).textContent = 'People';
-    const ul = content.appendChild(document.createElement('ul'));
-    for (const person of guide.people) {
-      const li = ul.appendChild(document.createElement('li'));
-      li.appendChild(document.createElement('b')).textContent = person.name;
-      if (person.about) li.append(`: ${person.about}`);
-    }
+  for (const text of guide.summary.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
+    content.appendChild(document.createElement('p')).textContent = text;
   }
 }
 
 $('regenerate').addEventListener('click', () => makeGuide(true));
-
-$('guide-scroll').addEventListener('click', (event) => {
-  const target = event.target.closest('[data-block]');
-  if (target) jumpTo(Number(target.dataset.block));
-});
-
-// ---------- questions ----------
-
-function renderChat() {
-  const chat = $('chat');
-  chat.replaceChildren();
-  for (const m of chats.get(articleKey) || []) {
-    const el = chat.appendChild(document.createElement('div'));
-    el.className = `msg ${m.role}`;
-    if (m.role === 'assistant') el.append(...withRefs(m.content));
-    else el.textContent = m.content;
-  }
-  if (asking && asking === articleKey) {
-    const el = chat.appendChild(document.createElement('div'));
-    el.className = 'msg assistant waiting';
-    el.textContent = 'Thinking...';
-  }
-  $('send').disabled = !!asking;
-}
-
-// "[12]" in an answer points to block 12: a link to it.
-function withRefs(text) {
-  return text.split(/(\[\d+\])/).map((part) => {
-    const n = /^\[(\d+)\]$/.exec(part)?.[1];
-    if (n === undefined || Number(n) >= blocks.length) return part;
-    const ref = document.createElement('button');
-    ref.type = 'button';
-    ref.className = 'ref';
-    ref.dataset.block = n;
-    ref.title = 'Show in the text';
-    ref.textContent = part;
-    return ref;
-  });
-}
-
-async function ask(question) {
-  const key = articleKey;
-  if (!key || asking || !question) return;
-  const list = chats.get(key) || [];
-  chats.set(key, list);
-  // Earlier answered turns, starting with a question.
-  const history = list.filter((m) => m.role !== 'error' && !m.failed).slice(-12).map(({ role, content }) => ({ role, content }));
-  const turn = { role: 'user', content: question };
-  list.push(turn);
-  asking = key;
-  renderChat();
-  scrollChat();
-  const res = await request({ type: 'ask', question, history, ...article() });
-  if (res.ok) list.push({ role: 'assistant', content: res.result });
-  else {
-    turn.failed = true;
-    list.push({ role: 'error', content: res.error });
-  }
-  asking = '';
-  if (key === articleKey) {
-    renderChat();
-    scrollChat();
-  }
-}
-
-function scrollChat() {
-  const scroll = $('guide-scroll');
-  scroll.scrollTop = scroll.scrollHeight;
-}
-
-$('ask').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const question = $('question').value.trim();
-  if (!question || asking || !articleKey) return;
-  $('question').value = '';
-  ask(question);
-});
-
-// Enter sends, Shift+Enter starts a new line; Enter that picks a word in an
-// input method (Chinese, Japanese) does neither.
-$('question').addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
-  event.preventDefault();
-  $('ask').requestSubmit();
-});
 
 function hashText(text) {
   let h = 0;
@@ -583,4 +460,3 @@ function hashText(text) {
 }
 
 renderGuide();
-renderChat();
