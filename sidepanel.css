@@ -39,7 +39,7 @@ header {
   display: none;
 }
 
-/* Text size, for the Text and Guide tabs. */
+/* Text size, for the Text and Summary tabs. */
 .size {
   display: flex;
   gap: 4px;
@@ -131,7 +131,7 @@ header {
   color: var(--error);
 }
 
-/* Guide on the left, the article text on the right. */
+/* Summary on the left, the article text on the right. */
 .tabs {
   display: flex;
   border-bottom: 1px solid var(--border);
@@ -184,10 +184,6 @@ main {
 .block.heading {
   font-size: 1.1em;
   font-weight: 600;
-}
-
-.block.flash {
-  outline: 2px solid #0d9488;
 }
 
 .block.reading {
@@ -269,7 +265,7 @@ main:empty {
   display: none;
 }
 
-/* Guide: main points, summary and people, then the questions and answers. */
+/* Summary tab: the summary of the article. */
 .guide-scroll {
   flex: 1;
   overflow-y: auto;
@@ -296,99 +292,6 @@ main:empty {
   display: none;
 }
 
-#guide-content h2 {
-  margin: 14px 0 6px;
-  font-size: 0.85em;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-#guide-content ol,
-#guide-content ul {
-  margin: 0;
-  padding-left: 1.4em;
-}
-
-#guide-content li {
-  margin-bottom: 6px;
-}
-
 #guide-content p {
-  margin: 0 0 8px;
-}
-
-.point[data-block] {
-  cursor: pointer;
-}
-
-.point[data-block]:hover {
-  color: #0d9488;
-}
-
-.ref {
-  all: unset;
-  color: #0d9488;
-  cursor: pointer;
-  font-size: 0.85em;
-}
-
-.ref:hover {
-  text-decoration: underline;
-}
-
-.chat {
-  margin-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.chat:empty {
-  display: none;
-}
-
-.msg {
-  margin: 10px 0;
-  padding: 6px 10px;
-  border-radius: 8px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.msg.user {
-  margin-left: 24px;
-  background: rgb(13 148 136 / 14%);
-}
-
-.msg.assistant {
-  margin-right: 12px;
-  background: rgb(127 127 127 / 10%);
-}
-
-.msg.error {
-  color: var(--error);
-}
-
-.msg.waiting {
-  color: var(--muted);
-}
-
-.ask {
-  display: flex;
-  gap: 6px;
-  align-items: flex-end;
-  padding: 8px 14px 12px;
-  border-top: 1px solid var(--border);
-}
-
-.ask textarea {
-  flex: 1;
-  resize: none;
-}
-
-.ask button {
-  margin: 0;
-}
-
-.ask[hidden] {
-  display: none;
+  margin: 0 0 1em;
 }
