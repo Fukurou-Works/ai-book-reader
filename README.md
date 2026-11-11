@@ -47,6 +47,10 @@ The side panel has two tabs:
 - **Text** (right): the article as described above.
 - **Summary** (left): a summary of the whole article (about 10% to 15% of its length, in paragraphs), written in your target language by the AI model when you open the tab; **↻** makes it again. It needs an AI API key, even for a page that is not translated.
 
+### Add to library
+
+**Add to library** (Text tab) adds the text showing to a book in [Fukurou Library](https://read.fukurou-works.jp) as a new chapter, at the end of the book. The first time, paste the book's chapter link: in Fukurou Library, open the book (or make a **New blank book**), go to **Details** and click **Make a link**. Chrome asks once for access to the library's address. The link is kept for next time; a link works for 24 hours, and **Change link** points at another book. Edit the chapter title if you like (it starts as the article title, or the PDF or EPUB section), pick **Original** or **Translation** when there is a translation (paragraphs not translated yet go as the original), and click **Add chapter**. Headings stay headings.
+
 ## PDFs and EPUBs in the side panel
 
 Chrome shows a PDF in its own viewer, which extensions can't change, and an EPUB only in a site's reader page, which draws it its own way, so both are read in the side panel only. The extension downloads the file. For a PDF it takes the text with [PDF.js](https://mozilla.github.io/pdf.js/) and rebuilds the paragraphs and headings from where the text sits on each page; an EPUB is already made of chapters in HTML, whose paragraphs and headings are taken as they are.
@@ -118,6 +122,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `weread-canvas.js` | Runs in WeRead's own JavaScript world and records where each character is drawn on the page canvases |
 | `reader.css` | Translation, highlight and bar styles, the off-screen WeRead text, and the marks and **▶** buttons over WeRead pages |
 | `sidepanel.*` | Side panel: connects to the active tab's page script (or, for a PDF or EPUB, to `sidepanel-book.js`), shows its blocks, translations and reading state (Text tab), the summary of the article (Summary tab), the book's sections, and plays the sound of reading started there |
+| `library.js` | **Add to library**: the chapter link (kept in `chrome.storage.local`), the panel, and the request to Fukurou Library. The same file is in AI Video Dub |
 | `sidepanel-book.js` | PDFs and EPUBs: download (with the site permission, through the reader page, or a chosen file), translation queue, reading aloud and going on into the next section, saved place, and the whole book's translation as a text or Markdown file, all in the side panel |
 | `epub.js` | EPUBs: unzips the file, and takes the sections from the table of contents and the paragraphs and headings from the pages |
 | `pdf-text.js` | PDFs: sections from the outline, and paragraphs and headings from the text on the pages. Its splitting of long paragraphs is used for EPUBs too |

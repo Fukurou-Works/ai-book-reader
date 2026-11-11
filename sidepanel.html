@@ -14,6 +14,7 @@
         <button id="play" class="primary" type="button" title="Read aloud (Alt+Shift+R)">▶</button>
         <button id="stop" type="button" title="Stop reading" hidden>■</button>
         <button id="translate" type="button"></button>
+        <button id="toLibrary" type="button" title="Add this text to a book in Fukurou Library, as a new chapter" hidden>Add to library</button>
         <span id="status" class="status"></span>
         <span class="size">
           <select id="font" title="Font of the text"></select>
@@ -40,6 +41,7 @@
           <button id="export-close" type="button">Close</button>
         </div>
       </div>
+      <div id="library" class="library" hidden></div>
     </header>
     <nav class="tabs" role="tablist">
       <button id="tab-guide" type="button" role="tab" data-tab="guide">Summary</button>
@@ -69,6 +71,7 @@
     <script src="pdf-text.js"></script>
     <script src="epub.js"></script>
     <script src="sidepanel-book.js"></script>
+    <script src="library.js"></script>
     <script src="sidepanel.js"></script>
   </body>
 </html>

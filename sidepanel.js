@@ -3,7 +3,8 @@
 // page script does the work; this connects to it and follows the tab. A PDF
 // or EPUB has no page script: sidepanel-book.js reads it here, behind the
 // same kind of connection. The Summary tab has a summary of the article (from
-// the AI model, through background.js).
+// the AI model, through background.js). From the Text tab, the text can go to
+// a book in Fukurou Library as a new chapter (library.js).
 const $ = (id) => document.getElementById(id);
 
 let port = null;
@@ -21,9 +22,27 @@ let articleBook = ''; // the book (or page) whose names the translation keeps th
 const guides = new Map(); // articleKey -> { status: 'loading' | 'done' | 'error', guide, error }
 let guideTimer = 0;
 let tab = 'text';
+let found = false; // the page has an article
 try {
   tab = localStorage.getItem('tab') === 'guide' ? 'guide' : 'text';
 } catch {}
+
+// The text as a new chapter of a book in Fukurou Library: the original, or
+// the translation where there is one.
+let bookSectionTitle = ''; // the PDF or EPUB section showing
+const library = FukurouLibrary.panel($('library'), {
+  title: () => bookSectionTitle || articleTitle,
+  choices: () =>
+    blocks.some((b) => b.tr)
+      ? [
+          { value: 'original', label: 'Original' },
+          { value: 'translation', label: 'Translation' },
+        ]
+      : [],
+  paragraphs: (choice) => blocks.map((b) => ({ text: choice === 'translation' && b.tr ? b.tr : b.text, heading: !!b.heading })),
+});
+$('toLibrary').addEventListener('click', () => library.toggle());
+
 showTab(tab);
 
 let attachSeq = 0; // see attach
@@ -59,6 +78,8 @@ function connect(id, bookUrl) {
     void chrome.runtime.lastError;
     if (port !== p) return;
     port = null;
+    found = false;
+    showLibraryButton();
     showEmpty('No article on this page. On sites other than O\'Reilly and WeRead, and for PDFs and EPUBs, start AI Book Reader from its toolbar button first.');
   });
 }
@@ -80,6 +101,8 @@ function onMessage(msg) {
   $('translate').textContent = state.translateOn ? 'Hide translation' : 'Translate';
   $('translate').hidden = !!state.sameLang || !state.found;
   $('play').disabled = !state.found;
+  found = !!state.found;
+  showLibraryButton();
   $('status').textContent = state.status;
   $('status').classList.toggle('error', !!state.error);
   if (!state.found) showEmpty(msg.doc ? msg.doc.message : 'Waiting for the article on this page...');
@@ -88,6 +111,7 @@ function onMessage(msg) {
 
 function renderBlocks(list) {
   setArticle(list);
+  library.updateChoices();
   const main = $('blocks');
   main.replaceChildren();
   blocks.forEach((b, i) => {
@@ -219,6 +243,7 @@ function renderBook(doc) {
   $('bookbar').hidden = !doc?.sections.length;
   $('book-access').hidden = !doc?.access;
   bookSection = doc ? doc.section : -1;
+  bookSectionTitle = doc?.sections[doc.section]?.title || '';
   renderExport(doc?.sections.length ? doc.export : null);
   if (!doc) return;
   const list = JSON.stringify(doc.sections);
@@ -381,6 +406,7 @@ function showTab(name) {
   }
   $('guide').hidden = name !== 'guide';
   $('text').hidden = name !== 'text';
+  showLibraryButton();
   if (name === 'guide') scheduleGuide(0);
   else document.querySelector('.block.reading')?.scrollIntoView({ block: 'center' });
 }
@@ -389,6 +415,13 @@ document.querySelector('.tabs').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-tab]');
   if (button) showTab(button.dataset.tab);
 });
+
+// "Add to library" is for the Text tab, with an article.
+function showLibraryButton() {
+  const show = tab === 'text' && found;
+  $('toLibrary').hidden = !show;
+  if (!show) library.close();
+}
 
 // ---------- guide ----------
 
@@ -399,6 +432,7 @@ function setArticle(list) {
   const key = list.length ? hashText(list.map((b) => b.text).join('\n')) : '';
   if (key === articleKey) return;
   articleKey = key;
+  library.refresh();
   renderGuide();
   scheduleGuide();
 }
