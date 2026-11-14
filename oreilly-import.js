@@ -231,6 +231,12 @@ const OreillyImport = (() => {
     }
     if (!pages.length) throw new Error('None of the book\'s chapters could be read.');
 
+    // The cover page, when O'Reilly gives no cover of its own: the first page,
+    // a picture alone (or with a few words, or titled Cover).
+    const firstMarks = [...new Set(pages[0].body.match(/fw-image-\d{5}/g) || [])];
+    const firstWords = pages[0].body.replace(/<[^>]*>/g, '').replace(/\s+/g, '').length;
+    const coverMark = firstMarks.length === 1 && (firstWords < 40 || /cover/i.test(pages[0].title)) ? firstMarks[0] : '';
+
     const images = [];
     const files = new Map(); // mark -> file name
     const marks = [...pictures.entries()];
@@ -249,6 +255,7 @@ const OreillyImport = (() => {
       progress(`Pictures: ${done} of ${marks.length}`, done, marks.length);
     });
     check();
+    const missingPictures = marks.length - files.size;
     // Pictures that could not be downloaded keep their O'Reilly address.
     const addressOf = new Map(marks.map(([url, mark]) => [mark, url]));
     for (const p of pages) p.body = p.body.replace(/fw-image-\d{5}/g, (mark) => EpubWriter.esc(files.get(mark) || addressOf.get(mark)));
@@ -258,6 +265,11 @@ const OreillyImport = (() => {
     if (book.cover) {
       const img = await picture(tabId, new URL(book.cover, SITE).href).catch(() => null);
       if (img && img.type !== 'image/svg+xml') cover = { file: `images/cover.${IMAGE_TYPES[img.type]}`, ...img };
+    }
+    if (!cover && files.has(coverMark)) {
+      // The same file, marked as the cover; the library takes it off the page.
+      const at = images.findIndex((img) => img.file === files.get(coverMark) && img.type !== 'image/svg+xml');
+      if (at >= 0) cover = images.splice(at, 1)[0];
     }
     progress('Packing the book...', 1, 1);
     const blob = await EpubWriter.build({
@@ -270,7 +282,7 @@ const OreillyImport = (() => {
       images,
       cover,
     });
-    return { book, blob, chapters: pages.length, failed, pictures: images.length, missingPictures: marks.length - images.length };
+    return { book, blob, chapters: pages.length, failed, pictures: images.length + (cover ? 1 : 0), cover: !!cover, missingPictures };
   }
 
   // ---------- Fukurou Library ----------
@@ -523,6 +535,7 @@ const OreillyImport = (() => {
         const notes = [
           result.failed ? `${result.failed} chapter${result.failed === 1 ? '' : 's'} could not be read` : '',
           result.missingPictures ? `${result.missingPictures} picture${result.missingPictures === 1 ? '' : 's'} could not be downloaded` : '',
+          result.cover ? '' : 'no cover picture was found',
         ].filter(Boolean);
         setStatus(
           `Sent "${result.book.title}": ${result.chapters} chapters, ${result.pictures} pictures. Fukurou Library is converting it now; it shows up in your library.` +
