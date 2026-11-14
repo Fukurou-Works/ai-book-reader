@@ -4,7 +4,8 @@
 // or EPUB has no page script: sidepanel-book.js reads it here, behind the
 // same kind of connection. The Summary tab has a summary of the article (from
 // the AI model, through background.js). From the Text tab, the text can go to
-// a book in Fukurou Library as a new chapter (library.js).
+// a book in Fukurou Library as a new chapter (library.js), and an O'Reilly
+// book can go there whole, as a new book (oreilly-import.js).
 const $ = (id) => document.getElementById(id);
 
 let port = null;
@@ -41,7 +42,25 @@ const library = FukurouLibrary.panel($('library'), {
       : [],
   paragraphs: (choice) => blocks.map((b) => ({ text: choice === 'translation' && b.tr ? b.tr : b.text, heading: !!b.heading })),
 });
-$('toLibrary').addEventListener('click', () => library.toggle());
+$('toLibrary').addEventListener('click', () => {
+  importer.close();
+  library.toggle();
+});
+
+// The whole O'Reilly book in the tab, to Fukurou Library as a new book.
+let oreillyBook = ''; // the book's id when the tab shows an O'Reilly book
+const importer = OreillyImport.panel($('import'), { tabId: () => tabId });
+$('toImport').addEventListener('click', () => {
+  library.close();
+  importer.toggle();
+});
+
+async function checkOreilly(id) {
+  const book = await OreillyImport.bookOf(id);
+  if (id !== tabId) return;
+  oreillyBook = book?.id || '';
+  showLibraryButton();
+}
 
 showTab(tab);
 
@@ -62,8 +81,9 @@ async function attach() {
   const bookUrl = tab?.id ? await BookReader.urlOf(tab) : '';
   // Only the latest call goes on: they can overlap.
   if (seq !== attachSeq || !tab?.id) return;
-  if (tab.id === tabId && port && (port.url || '') === bookUrl) return;
+  if (tab.id === tabId && port && (port.url || '') === bookUrl) return checkOreilly(tab.id);
   connect(tab.id, bookUrl);
+  checkOreilly(tab.id);
 }
 
 function connect(id, bookUrl) {
@@ -416,11 +436,15 @@ document.querySelector('.tabs').addEventListener('click', (event) => {
   if (button) showTab(button.dataset.tab);
 });
 
-// "Add to library" is for the Text tab, with an article.
+// "Add to library" is for the Text tab, with an article; "Send book to
+// library" for the Text tab, on an O'Reilly book.
 function showLibraryButton() {
   const show = tab === 'text' && found;
   $('toLibrary').hidden = !show;
   if (!show) library.close();
+  const book = tab === 'text' && !!oreillyBook;
+  $('toImport').hidden = !book;
+  if (!book) importer.close();
 }
 
 // ---------- guide ----------

@@ -15,6 +15,7 @@
         <button id="stop" type="button" title="Stop reading" hidden>■</button>
         <button id="translate" type="button"></button>
         <button id="toLibrary" type="button" title="Add this text to a book in Fukurou Library, as a new chapter" hidden>Add to library</button>
+        <button id="toImport" type="button" title="Send this whole O'Reilly book, with its pictures, to Fukurou Library as a new book" hidden>Send book to library</button>
         <span id="status" class="status"></span>
         <span class="size">
           <select id="font" title="Font of the text"></select>
@@ -42,6 +43,7 @@
         </div>
       </div>
       <div id="library" class="library" hidden></div>
+      <div id="import" class="library" hidden></div>
     </header>
     <nav class="tabs" role="tablist">
       <button id="tab-guide" type="button" role="tab" data-tab="guide">Summary</button>
@@ -72,6 +74,8 @@
     <script src="epub.js"></script>
     <script src="sidepanel-book.js"></script>
     <script src="library.js"></script>
+    <script src="epub-writer.js"></script>
+    <script src="oreilly-import.js"></script>
     <script src="sidepanel.js"></script>
   </body>
 </html>
