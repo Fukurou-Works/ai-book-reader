@@ -16,6 +16,11 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://learning.oreilly.com/*"],
+      "js": ["oreilly-book.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["https://weread.qq.com/*"],
       "js": ["weread-capture.js"],
       "run_at": "document_start"

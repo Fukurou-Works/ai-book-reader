@@ -51,6 +51,12 @@ The side panel has two tabs:
 
 **Add to library** (Text tab) adds the text showing to a book in [Fukurou Library](https://read.fukurou-works.jp) as a new chapter, at the end of the book. The first time, paste the book's chapter link: in Fukurou Library, open the book (or make a **New blank book**), go to **Details** and click **Make a link**. Chrome asks once for access to the library's address. The link is kept for next time; a link works for 24 hours, and **Change link** points at another book. Edit the chapter title if you like (it starts as the article title, or the PDF or EPUB section), pick **Original** or **Translation** when there is a translation (paragraphs not translated yet go as the original), and click **Add chapter**. Headings stay headings.
 
+### Send an O'Reilly book to the library
+
+On a book on learning.oreilly.com (signed in), **Send book to library** (Text tab) sends the whole book to [Fukurou Library](https://read.fukurou-works.jp) as a new book: every chapter, its pictures and the cover. The first time, paste your import link: in Fukurou Library, on the Library page, click **From O'Reilly**, then **Make an import link**. Chrome asks once for access to the library's address. The link is kept for next time; a link works for 24 hours and adds up to 50 books, and **Change link** takes a new one. Click **Send book**: the panel shows the chapters and pictures as they download, then the upload. **Stop** stops it. The library converts the book by itself, and it shows up on its shelf with the cover.
+
+The book's files are read by the O'Reilly page itself (the same addresses O'Reilly's own reader uses, with your sign-in), one chapter at a time with a short pause, and packed as an EPUB in the side panel. If AI Book Reader was installed or updated after the O'Reilly tab opened, reload the tab first.
+
 ## PDFs and EPUBs in the side panel
 
 Chrome shows a PDF in its own viewer, which extensions can't change, and an EPUB only in a site's reader page, which draws it its own way, so both are read in the side panel only. The extension downloads the file. For a PDF it takes the text with [PDF.js](https://mozilla.github.io/pdf.js/) and rebuilds the paragraphs and headings from where the text sits on each page; an EPUB is already made of chapters in HTML, whose paragraphs and headings are taken as they are.
@@ -122,6 +128,9 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 | `weread-canvas.js` | Runs in WeRead's own JavaScript world and records where each character is drawn on the page canvases |
 | `reader.css` | Translation, highlight and bar styles, the off-screen WeRead text, and the marks and **▶** buttons over WeRead pages |
 | `sidepanel.*` | Side panel: connects to the active tab's page script (or, for a PDF or EPUB, to `sidepanel-book.js`), shows its blocks, translations and reading state (Text tab), the summary of the article (Summary tab), the book's sections, and plays the sound of reading started there |
+| `oreilly-book.js` | Content script on learning.oreilly.com: tells the side panel which book is open, and fetches the book's files for it from the page, signed in |
+| `oreilly-import.js` | **Send book to library**: reads an O'Reilly book's details, chapters, pictures and cover through `oreilly-book.js`, and sends the EPUB through the import link (kept in `chrome.storage.local`) |
+| `epub-writer.js` | Packs pages, pictures and a cover into an EPUB 3 file (a zip writer of its own) |
 | `library.js` | **Add to library**: the chapter link (kept in `chrome.storage.local`), the panel, and the request to Fukurou Library. The same file is in AI Video Dub |
 | `sidepanel-book.js` | PDFs and EPUBs: download (with the site permission, through the reader page, or a chosen file), translation queue, reading aloud and going on into the next section, saved place, and the whole book's translation as a text or Markdown file, all in the side panel |
 | `epub.js` | EPUBs: unzips the file, and takes the sections from the table of contents and the paragraphs and headings from the pages |
@@ -139,6 +148,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 - Text written straight into a `<div>` (not in a paragraph, heading, list or table cell) is not picked up, even inside a picked section.
 - Links and emphasis are kept in the original but not in the translation, which is plain text apart from inline code.
 - Code listings are never translated or read.
+- **Send book to library** relies on O'Reilly's reader addresses (`/api/v2/epubs/urn:orm:book:<id>/` for the details, `/api/v2/epub-chapters/` for the chapter list, each chapter's `content_url`). If O'Reilly changes them, it stops working. Chapters list in reading order as O'Reilly gives them, one contents entry each; front matter such as the copyright page comes too, and can be deleted in the library. Code listings are left out of the library's text, as for any EPUB.
 - Reading stops at the end of the article; it does not move on to the next page.
 - On WeRead, reading stops before a locked chapter (not bought, or not signed in). A very short paragraph (a date, say) whose text also appears earlier on the same pages may be marked, or get its **▶**, in the wrong place. Tested in two-page mode; scroll mode may lay chapters out differently. If the side panel stays empty on WeRead, WeRead has changed how it lays out chapters, and `weread-capture.js` needs updating.
 - The language check is per page, not per paragraph: a Chinese page with a few English quotes counts as Chinese.

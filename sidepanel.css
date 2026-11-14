@@ -377,3 +377,10 @@ main:empty {
 .library-status.error {
   color: var(--error);
 }
+
+/* Sending a whole O'Reilly book to Fukurou Library (oreilly-import.js): the same box. */
+.library progress {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
