@@ -94,6 +94,8 @@ function connect(id, bookUrl) {
   bookList = '';
   renderBook(null);
   p.onMessage.addListener(onMessage);
+  // The Summary tab holds translation; see showTab.
+  p.postMessage({ type: 'tab', tab });
   p.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     if (port !== p) return;
@@ -426,6 +428,9 @@ function showTab(name) {
   }
   $('guide').hidden = name !== 'guide';
   $('text').hidden = name !== 'text';
+  // On the Summary tab, the page starts no new translations: the summary
+  // is the only AI request. Back on the Text tab, translation goes on.
+  send('tab', { tab: name });
   showLibraryButton();
   if (name === 'guide') scheduleGuide(0);
   else document.querySelector('.block.reading')?.scrollIntoView({ block: 'center' });
