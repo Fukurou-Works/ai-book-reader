@@ -45,7 +45,7 @@ The extension popup has the same buttons, plus the language and the reading spee
 The side panel has two tabs:
 
 - **Text** (right): the article as described above.
-- **Summary** (left): a summary of the whole article (about 10% to 15% of its length, in paragraphs), written in your target language by the AI model when you open the tab; **↻** makes it again. It needs an AI API key, even for a page that is not translated.
+- **Summary** (left): a summary of the whole article (about 10% to 15% of its length, in paragraphs), written in your target language by the AI model when you open the tab; **↻** makes it again. It needs an AI API key, even for a page that is not translated. While the Summary tab shows, no new paragraphs are translated, so the summary is the only AI request (translations already made stay); back on the Text tab, or with the panel closed, translation goes on. Reading aloud from the Summary tab still translates what it reads.
 
 ### Add to library
 

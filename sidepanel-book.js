@@ -85,6 +85,8 @@ const BookReader = (() => {
     let message = ''; // what the panel shows while there is no text
     let access = ''; // 'permission' | 'file': what the panel must ask for
     let translateOn = false;
+    // The panel's tab: on 'guide' (Summary), no new translations start.
+    let panelTab = 'text';
     // { k, units: [{ text, heading }], ready, loaded, sameLang }
     let section = null;
     let gen = 0; // bumped per section, so late replies for an old one are dropped
@@ -267,7 +269,7 @@ const BookReader = (() => {
 
     // Starts batches, nearest to where the reader is first.
     function pump() {
-      if (!section?.ready || !translateOn || error) return;
+      if (!section?.ready || !translateOn || error || (panelTab === 'guide' && !reading)) return;
       while (active < MAX_BATCHES) {
         const i = nextUntranslated();
         if (i < 0) break;
@@ -494,6 +496,11 @@ const BookReader = (() => {
       if (msg.type === 'togglePlay') togglePlay(msg.from);
       if (msg.type === 'stop') stopReading();
       if (msg.type === 'toggleTranslate') setTranslate(!translateOn);
+      if (msg.type === 'tab') {
+        panelTab = msg.tab;
+        pump();
+        update();
+      }
       if (msg.type === 'section' && book && msg.index >= 0 && msg.index < book.sections.length) {
         enterSection(msg.index, { play: !!reading && !reading.paused });
       }
@@ -546,6 +553,7 @@ const BookReader = (() => {
       if (error) return error;
       if (reading) return `Reading ${reading.i + 1} of ${s.total}${reading.paused ? ' (paused)' : ''}`;
       if (s.sameLang) return `Already in ${s.sameLang}`;
+      if (translateOn && s.translated < s.total && panelTab === 'guide') return `Translated ${s.translated} of ${s.total} - paused while Summary shows`;
       if (translateOn && s.total) return s.translated < s.total ? `Translated ${s.translated} of ${s.total}` : 'All translated';
       return '';
     }

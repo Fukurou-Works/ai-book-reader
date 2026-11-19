@@ -56,6 +56,7 @@ const generic = !weread && !siteRoot() && location.hostname !== 'learning.oreill
 let article = null; // found on this URL: { key, root }
 let pane = null; // WeRead chapter text: { html, hash, title, host, root }
 const sidePorts = new Set(); // open side panels showing this tab
+const sideTabs = new Map(); // side panel port -> the panel's tab: 'text' | 'guide'
 let sideSent = ''; // what the side panels last got of the chapter
 
 const ready = init();
@@ -327,7 +328,7 @@ function setTranslate(on) {
 
 // Starts batches, nearest to where the reader is first.
 function pump() {
-  if (!chapter?.ready || !translateOn || error) return;
+  if (!chapter?.ready || !translateOn || error || (held() && !reading)) return;
   while (active < MAX_BATCHES) {
     const i = nextUntranslated();
     if (i < 0) break;
@@ -1090,8 +1091,15 @@ function statusText(s) {
   if (error) return error;
   if (reading) return `Reading ${reading.i + 1} of ${s.total}${reading.paused ? ' (paused)' : ''}`;
   if (s.sameLang) return `Already in ${s.sameLang}`;
+  if (translateOn && s.translated < s.total && held()) return `Translated ${s.translated} of ${s.total} - paused while Summary shows`;
   if (translateOn) return s.translated < s.total ? `Translated ${s.translated} of ${s.total}` : 'All translated';
   return '';
+}
+
+// Every open side panel shows the Summary tab: no new translations start, so
+// the summary is the only AI request. Reading aloud still gets its own.
+function held() {
+  return sideTabs.size > 0 && [...sideTabs.values()].every((t) => t === 'guide');
 }
 
 // ---------- side panel ----------
@@ -1104,7 +1112,12 @@ chrome.runtime.onConnect.addListener((port) => {
   sidePorts.add(port);
   port.onDisconnect.addListener(() => {
     sidePorts.delete(port);
+    sideTabs.delete(port);
     if (reading?.port === port) stopReading();
+    ready.then(() => {
+      pump(); // a panel on the Summary tab closed: translation goes on
+      update();
+    });
   });
   port.onMessage.addListener((msg) =>
     ready.then(() => {
@@ -1116,6 +1129,11 @@ chrome.runtime.onConnect.addListener((port) => {
       if (msg.type === 'togglePlay') togglePlay(port);
       if (msg.type === 'stop') stopReading();
       if (msg.type === 'toggleTranslate') setTranslate(!translateOn);
+      if (msg.type === 'tab') {
+        sideTabs.set(port, msg.tab);
+        pump();
+        update();
+      }
     }),
   );
   ready.then(() => {
