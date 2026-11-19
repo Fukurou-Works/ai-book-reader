@@ -237,14 +237,15 @@ async function namesNote(settings, req) {
 // ---------- understanding the article ----------
 
 // A summary of an article, for the side panel. The article goes in the
-// system prompt, cached, so making the summary again costs less.
+// system prompt, cached, so making the summary again costs less. It asks for
+// medium effort: a summary needs more thought than a translation.
 async function articleGuide(settings, req) {
   const system = articleSystemPrompt(settings.targetLang, req);
   const extra = await namesNote(settings, req);
   const key = `guide|${settings.provider}|${settings.model}|${system}|${extra}`;
   const hit = cache.get(key);
   if (hit && !req.fresh) return hit;
-  const raw = await callModel(settings, system, guidePrompt(settings.targetLang, articleLength(req.blocks)), { cache: true, extra });
+  const raw = await callModel(settings, system, guidePrompt(settings.targetLang, articleLength(req.blocks)), { cache: true, extra, effort: 'medium' });
   const guide = parseGuide(raw);
   remember(key, guide);
   return guide;
@@ -272,15 +273,23 @@ function articleLength(blocks) {
   return { count: chars + words, unit: chars > words ? 'characters' : 'words' };
 }
 
-// The summary is 10% to 15% of the article's length.
+// The summary is 10% to 15% of the article's length, but at least about 300
+// characters or 200 words, so a short chapter still gets its point and its
+// ending (never more than 40% of the article, for a very short one).
+function guideLength(length) {
+  const floor = Math.min(length.unit === 'characters' ? 300 : 200, Math.round(length.count * 0.4));
+  const low = Math.max(Math.round(length.count * 0.1), floor);
+  const high = Math.max(Math.round(length.count * 0.15), Math.round(low * 1.5));
+  return { low, high };
+}
+
 function guidePrompt(lang, length) {
-  const low = Math.max(30, Math.round(length.count * 0.1));
-  const high = Math.max(50, Math.round(length.count * 0.15));
+  const { low, high } = guideLength(length);
   return [
     'Help me get into this article before and while I read it.',
     `Reply with JSON only, no commentary, all text in ${lang}:`,
     '{"summary": "<the summary>"}',
-    `Summary: a detailed summary of the whole article, from start to end in its order: what it sets out to do, its arguments and the reasons and key examples or facts behind them, what happens (for a story), and where it ends up. The article is about ${length.count} ${length.unit} long; make the summary 10% to 15% of that, about ${low} to ${high} ${length.unit} (or as much text in ${lang}). Write it in paragraphs, one blank line ("\\n\\n") between them; no lists or headings.`,
+    `Summary: a detailed summary of the whole article, from start to end in its order: what it sets out to do, its arguments and the reasons and key examples or facts behind them, what happens (for a story), and where it ends up. Name the article's central idea (the concept, effect or claim it is about, by the name the article gives it) and give the author's conclusion or advice; examples are there to support these, not to replace them. The article is about ${length.count} ${length.unit} long; make the summary about ${low} to ${high} ${length.unit} (or as much text in ${lang}). Write it in paragraphs, one blank line ("\\n\\n") between them; no lists or headings.`,
   ].join('\n');
 }
 
@@ -340,7 +349,8 @@ async function callAnthropic(settings, base, system, user, options) {
         : system,
     messages: Array.isArray(user) ? user : [{ role: 'user', content: user }],
   };
-  // Translation needs little reasoning; low effort keeps 5-series models fast.
+  // Translation needs little reasoning; low effort (the default) keeps
+  // 5-series models fast.
   if (/^claude-[a-z]+-5/.test(settings.model)) body.output_config = { effort: options.effort || 'low' };
   const data = await postJson(
     `${base}/messages`,
