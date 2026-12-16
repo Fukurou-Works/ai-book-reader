@@ -1,9 +1,9 @@
-// Fukurou Library: adds a chapter to a book there, through the book's
-// chapter link (made on the book's Details tab in Fukurou Library, good for
+// Xiaoma Library: adds a chapter to a book there, through the book's
+// chapter link (made on the book's Details tab in Xiaoma Library, good for
 // 24 hours). The link is kept in chrome.storage.local, one for the extension.
 // The same file is in AI Book Reader and AI Video Dub.
 //
-// FukurouLibrary.panel(element, source) fills the element with the panel:
+// XiaomaLibrary.panel(element, source) fills the element with the panel:
 // first a field for the link, then the chapter's title and an "Add chapter"
 // button. source gives the chapter:
 //   title()            the title to start with
@@ -12,7 +12,7 @@
 //   meta()             optional: details about where the text came from,
 //                      { label: value }, shown apart from the text in the
 //                      library; a checkbox leaves them out
-const FukurouLibrary = (() => {
+const XiaomaLibrary = (() => {
   const KEY = 'libraryLink';
 
   async function savedLink() {
@@ -25,10 +25,10 @@ const FukurouLibrary = (() => {
     try {
       url = new URL(String(text).trim());
     } catch {
-      throw new Error('That is not a link. Copy the chapter link from the book\'s Details tab in Fukurou Library.');
+      throw new Error('That is not a link. Copy the chapter link from the book\'s Details tab in Xiaoma Library.');
     }
     if (url.protocol !== 'https:' || !/\/inbox\/[\w-]{43}$/.test(url.pathname)) {
-      throw new Error('That is not a chapter link. Copy it from the book\'s Details tab in Fukurou Library.');
+      throw new Error('That is not a chapter link. Copy it from the book\'s Details tab in Xiaoma Library.');
     }
     return url.origin + url.pathname;
   }
@@ -48,11 +48,11 @@ const FukurouLibrary = (() => {
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
-      throw new Error('Could not reach Fukurou Library. Check your connection and try again.');
+      throw new Error('Could not reach Xiaoma Library. Check your connection and try again.');
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.message || `Fukurou Library answered ${res.status}.`);
+      const err = new Error(data.message || `Xiaoma Library answered ${res.status}.`);
       err.status = res.status;
       throw err;
     }
@@ -91,7 +91,7 @@ const FukurouLibrary = (() => {
     const linkForm = el(
       'div',
       { className: 'library-step' },
-      el('p', { className: 'library-hint', textContent: 'Paste the chapter link of a book in Fukurou Library. Open the book there, go to Details, and click Make a link. A link works for 24 hours.' }),
+      el('p', { className: 'library-hint', textContent: 'Paste the chapter link of a book in Xiaoma Library. Open the book there, go to Details, and click Make a link. A link works for 24 hours.' }),
       linkInput,
       el('div', { className: 'library-buttons' }, saveLink, cancelLink),
     );
@@ -183,7 +183,7 @@ const FukurouLibrary = (() => {
       } catch (err) {
         return setStatus(err.message, true);
       }
-      if (!(await requestAccess(next))) return setStatus('Access to Fukurou Library is needed to add chapters to it.', true);
+      if (!(await requestAccess(next))) return setStatus('Access to Xiaoma Library is needed to add chapters to it.', true);
       saveLink.disabled = true;
       setStatus('Checking the chapter link...');
       try {
@@ -214,7 +214,7 @@ const FukurouLibrary = (() => {
 
     add.addEventListener('click', async () => {
       if (sent) return;
-      if (!(await requestAccess(link))) return setStatus('Access to Fukurou Library is needed to add chapters to it.', true);
+      if (!(await requestAccess(link))) return setStatus('Access to Xiaoma Library is needed to add chapters to it.', true);
       const paragraphs = source.paragraphs(choice.value);
       if (!paragraphs.length) return setStatus('There is no text to add yet.', true);
       add.disabled = true;

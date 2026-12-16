@@ -296,7 +296,7 @@ main:empty {
   margin: 0 0 1em;
 }
 
-/* Adding the text to a book in Fukurou Library (library.js). */
+/* Adding the text to a book in Xiaoma Library (library.js). */
 .library {
   margin-top: 8px;
   padding: 8px 10px;
@@ -378,7 +378,7 @@ main:empty {
   color: var(--error);
 }
 
-/* Sending a whole O'Reilly book to Fukurou Library (oreilly-import.js): the same box. */
+/* Sending a whole O'Reilly book to Xiaoma Library (oreilly-import.js): the same box. */
 .library progress {
   display: block;
   width: 100%;

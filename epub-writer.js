@@ -1,6 +1,6 @@
 // Writes an EPUB 3 file: the pages (XHTML body markup), the pictures and the
 // cover, with a package file and a table of contents, zipped. Used by
-// oreilly-import.js to send an O'Reilly book to Fukurou Library, which reads
+// oreilly-import.js to send an O'Reilly book to Xiaoma Library, which reads
 // it like any EPUB upload. Runs in the browser and in Node 18+.
 //
 // EpubWriter.build(book) -> Promise<Blob>, where book is
