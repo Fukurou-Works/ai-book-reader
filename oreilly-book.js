@@ -1,5 +1,5 @@
 // O'Reilly: lets the side panel read a whole book's files the way this page
-// does, signed in, so oreilly-import.js can send the book to Fukurou Library.
+// does, signed in, so oreilly-import.js can send the book to Xiaoma Library.
 // The requests go from this page (same site, the page's own sign-in), not
 // from the extension. Answers only the extension's own messages:
 //   { type: 'oreilly-book' }               -> { id, url, title } of the book open here, or { id: '' }

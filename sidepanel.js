@@ -4,7 +4,7 @@
 // or EPUB has no page script: sidepanel-book.js reads it here, behind the
 // same kind of connection. The Summary tab has a summary of the article (from
 // the AI model, through background.js). From the Text tab, the text can go to
-// a book in Fukurou Library as a new chapter (library.js), and an O'Reilly
+// a book in Xiaoma Library as a new chapter (library.js), and an O'Reilly
 // book can go there whole, as a new book (oreilly-import.js).
 const $ = (id) => document.getElementById(id);
 
@@ -28,10 +28,10 @@ try {
   tab = localStorage.getItem('tab') === 'guide' ? 'guide' : 'text';
 } catch {}
 
-// The text as a new chapter of a book in Fukurou Library: the original, or
+// The text as a new chapter of a book in Xiaoma Library: the original, or
 // the translation where there is one.
 let bookSectionTitle = ''; // the PDF or EPUB section showing
-const library = FukurouLibrary.panel($('library'), {
+const library = XiaomaLibrary.panel($('library'), {
   title: () => bookSectionTitle || articleTitle,
   choices: () =>
     blocks.some((b) => b.tr)
@@ -47,7 +47,7 @@ $('toLibrary').addEventListener('click', () => {
   library.toggle();
 });
 
-// The whole O'Reilly book in the tab, to Fukurou Library as a new book.
+// The whole O'Reilly book in the tab, to Xiaoma Library as a new book.
 let oreillyBook = ''; // the book's id when the tab shows an O'Reilly book
 const importer = OreillyImport.panel($('import'), { tabId: () => tabId });
 $('toImport').addEventListener('click', () => {

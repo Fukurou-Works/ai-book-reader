@@ -1,6 +1,6 @@
-// Sends the O'Reilly book open in the tab, whole, to Fukurou Library: its
+// Sends the O'Reilly book open in the tab, whole, to Xiaoma Library: its
 // chapters, pictures and cover, packed as an EPUB file (epub-writer.js) and
-// uploaded through the user's import link (made in Fukurou Library: Library,
+// uploaded through the user's import link (made in Xiaoma Library: Library,
 // From O'Reilly; good for 24 hours). The library then converts it like any
 // EPUB. The book's files are read by the O'Reilly page itself
 // (oreilly-book.js), signed in, from the same addresses its reader uses.
@@ -285,7 +285,7 @@ const OreillyImport = (() => {
     return { book, blob, chapters: pages.length, failed, pictures: images.length + (cover ? 1 : 0), cover: !!cover, missingPictures };
   }
 
-  // ---------- Fukurou Library ----------
+  // ---------- Xiaoma Library ----------
 
   async function savedLink() {
     return (await chrome.storage.local.get(KEY))[KEY] || '';
@@ -297,10 +297,10 @@ const OreillyImport = (() => {
     try {
       url = new URL(String(text).trim());
     } catch {
-      throw new Error('That is not a link. Copy the import link from Fukurou Library (Library, From O\'Reilly).');
+      throw new Error('That is not a link. Copy the import link from Xiaoma Library (Library, From O\'Reilly).');
     }
     if (url.protocol !== 'https:' || !/\/import\/[\w-]{43}$/.test(url.pathname)) {
-      throw new Error('That is not an import link. Copy it from Fukurou Library (Library, From O\'Reilly).');
+      throw new Error('That is not an import link. Copy it from Xiaoma Library (Library, From O\'Reilly).');
     }
     return url.origin + url.pathname;
   }
@@ -320,11 +320,11 @@ const OreillyImport = (() => {
         body: body ? JSON.stringify(body) : undefined,
       });
     } catch {
-      throw new Error('Could not reach Fukurou Library. Check your connection and try again.');
+      throw new Error('Could not reach Xiaoma Library. Check your connection and try again.');
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const err = new Error(data.message || `Fukurou Library answered ${res.status}.`);
+      const err = new Error(data.message || `Xiaoma Library answered ${res.status}.`);
       err.status = res.status;
       throw err;
     }
@@ -383,7 +383,7 @@ const OreillyImport = (() => {
       { className: 'library-step' },
       el('p', {
         className: 'library-hint',
-        textContent: 'Paste your import link from Fukurou Library: on the Library page, click From O\'Reilly, then Make an import link. A link works for 24 hours.',
+        textContent: 'Paste your import link from Xiaoma Library: on the Library page, click From O\'Reilly, then Make an import link. A link works for 24 hours.',
       }),
       linkInput,
       el('div', { className: 'library-buttons' }, saveLink, cancelLink),
@@ -421,7 +421,7 @@ const OreillyImport = (() => {
       linkForm.hidden = true;
       sendForm.hidden = false;
       about.textContent = target
-        ? `Sends "${target.title}", the whole book with its pictures, to Fukurou Library as a new book. The import link works for another ${timeLeft(info.expiresAt)}.`
+        ? `Sends "${target.title}", the whole book with its pictures, to Xiaoma Library as a new book. The import link works for another ${timeLeft(info.expiresAt)}.`
         : 'Open a book on learning.oreilly.com to send it.';
       send.disabled = !target;
       setStatus('');
@@ -477,7 +477,7 @@ const OreillyImport = (() => {
       } catch (err) {
         return setStatus(err.message, true);
       }
-      if (!(await requestAccess(next))) return setStatus('Access to Fukurou Library is needed to send books to it.', true);
+      if (!(await requestAccess(next))) return setStatus('Access to Xiaoma Library is needed to send books to it.', true);
       saveLink.disabled = true;
       setStatus('Checking the import link...');
       try {
@@ -503,23 +503,23 @@ const OreillyImport = (() => {
 
     send.addEventListener('click', async () => {
       if (busy || !target) return;
-      if (!(await requestAccess(link))) return setStatus('Access to Fukurou Library is needed to send books to it.', true);
+      if (!(await requestAccess(link))) return setStatus('Access to Xiaoma Library is needed to send books to it.', true);
       const tabId = source.tabId();
       stop = false;
       setBusy(true);
       try {
         // The link may have run out since the panel opened.
         info = await call(link, 'GET');
-        if (!info.booksLeft) throw new Error('This import link can\'t add more books. Make a new one in Fukurou Library.');
+        if (!info.booksLeft) throw new Error('This import link can\'t add more books. Make a new one in Xiaoma Library.');
         const progress = (text, done, total) => {
           setStatus(text);
           bar.value = total ? done / total : 0;
         };
         const result = await collect(tabId, target.id, progress, () => stop);
         if (result.blob.size > info.maxBytes) {
-          throw new Error(`The book is ${Math.ceil(result.blob.size / 1048576)} MB, more than Fukurou Library takes (${Math.floor(info.maxBytes / 1048576)} MB).`);
+          throw new Error(`The book is ${Math.ceil(result.blob.size / 1048576)} MB, more than Xiaoma Library takes (${Math.floor(info.maxBytes / 1048576)} MB).`);
         }
-        setStatus('Sending the book to Fukurou Library...');
+        setStatus('Sending the book to Xiaoma Library...');
         const created = await call(`${link}/books`, 'POST', {
           fileName: fileName(result.book.title),
           fileSize: result.blob.size,
@@ -538,7 +538,7 @@ const OreillyImport = (() => {
           result.cover ? '' : 'no cover picture was found',
         ].filter(Boolean);
         setStatus(
-          `Sent "${result.book.title}": ${result.chapters} chapters, ${result.pictures} pictures. Fukurou Library is converting it now; it shows up in your library.` +
+          `Sent "${result.book.title}": ${result.chapters} chapters, ${result.pictures} pictures. Xiaoma Library is converting it now; it shows up in your library.` +
             (notes.length ? ` (${notes.join('; ')}.)` : ''),
           false,
         );
