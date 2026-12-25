@@ -26,7 +26,7 @@ const LANGUAGES = [
 // provider "anthropic" uses the Claude Messages API; "openai" uses any
 // OpenAI-compatible /chat/completions endpoint.
 const PRESETS = {
-  anthropic: { label: 'Anthropic (Claude)', provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5' },
+  anthropic: { label: 'Anthropic (Claude)', provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-6' },
   openai: { label: 'OpenAI', provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: '' },
   deepseek: { label: 'DeepSeek', provider: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   openrouter: { label: 'OpenRouter', provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: '' },
@@ -38,7 +38,7 @@ const DEFAULT_SETTINGS = {
   provider: 'anthropic',
   baseUrl: 'https://api.anthropic.com/v1',
   apiKey: '',
-  model: 'claude-sonnet-5-5',
+  model: 'claude-sonnet-5-6',
   targetLang: 'Simplified Chinese',
   // Translate every chapter as soon as it opens.
   autoTranslate: false,

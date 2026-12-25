@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+const CLAUDE_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'];
 
 let voiceByLang = {};
 let voices = []; // from Azure, once loaded

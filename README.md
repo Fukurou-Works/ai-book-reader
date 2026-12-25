@@ -4,7 +4,7 @@ A Chrome extension that finds the main article on a web page (or the open chapte
 
 ## What you need
 
-- An AI API key: Anthropic (default model `claude-sonnet-5-5`), or any OpenAI-compatible service. Not needed to read pages already in your language.
+- An AI API key: Anthropic (default model `claude-sonnet-5-6`), or any OpenAI-compatible service. Not needed to read pages already in your language.
 - An Azure Speech resource: its key and region, from the resource's "Keys and Endpoint" page in the Azure portal. Not needed if you only translate.
 
 ## Install
@@ -108,7 +108,7 @@ The choices are saved as **site rules**, which you can see and edit on the Setti
 
 | Setting | Default | Notes |
 |---|---|---|
-| AI service, base URL, key, model | Anthropic, `claude-sonnet-5-5` | Anthropic or any OpenAI-compatible service |
+| AI service, base URL, key, model | Anthropic, `claude-sonnet-5-6` | Anthropic or any OpenAI-compatible service |
 | Translate into (also in popup) | Simplified Chinese | 17 languages, each with a default Azure voice. Changing it retranslates the open chapter |
 | Translate automatically | off | Translate as soon as the bar finds an article, without pressing Translate. On other sites this applies where the extension runs: sites with "Always run" on, or after the popup started it |
 | Azure region / key | `eastus` / empty | Leave "Custom endpoint" empty. The portal's `https://<region>.api.cognitive.microsoft.com/` endpoint is converted automatically |
